@@ -21,6 +21,7 @@ class SimplefinAccount::Investments::HoldingsProcessor
     # makes each overwrite the last and the account silently loses the value of
     # every lot but one. Combine them into the position they represent first.
     positions = {}
+    use_total_basis = snapshot_uses_total_basis?
 
     holdings_data.each do |simplefin_holding|
       begin
@@ -69,7 +70,7 @@ class SimplefinAccount::Investments::HoldingsProcessor
         # unparseable, non-finite or negative values still fall back.
         has_market_value = decimal_value?(raw_market_value) && !market_value.negative?
         raw_cost_basis, cost_basis_source_key = cost_basis_from(simplefin_holding)
-        cost_basis = normalize_cost_basis(raw_cost_basis, qty, cost_basis_source_key, institution_reports_total_basis?)
+        cost_basis = normalize_cost_basis(raw_cost_basis, qty, cost_basis_source_key, use_total_basis)
 
         # Derive price from market_value when present; otherwise fall back to any price field
         fallback_price = parse_decimal(any_of(simplefin_holding, %w[purchase_price price unit_price average_cost avg_cost]))
@@ -287,6 +288,40 @@ class SimplefinAccount::Investments::HoldingsProcessor
       return false if candidates.empty?
 
       TOTAL_BASIS_INSTITUTIONS.any? { |needle| candidates.any? { |c| c.include?(needle) } }
+    end
+
+    # Allowlisted brokerages sometimes report per-share `cost_basis` instead of
+    # total position cost depending on the upstream SimpleFIN/MX feed. Inspect
+    # the snapshot as a whole before dividing by `qty`: if strictly more
+    # multi-share lots sit closer in log-ratio to share price than to market
+    # value, keep the snapshot's `cost_basis` values as per-share. Compliant
+    # (non-allowlisted) institutions bypass this check completely.
+    def snapshot_uses_total_basis?
+      return false unless institution_reports_total_basis?
+
+      votes = holdings_data.filter_map { |holding| basis_shape_vote(holding) }
+      votes.empty? || votes.count(:total) >= votes.count(:per_share)
+    end
+
+    def basis_shape_vote(simplefin_holding)
+      raw_cost_basis, source_key = cost_basis_from(simplefin_holding)
+      return nil unless raw_cost_basis&.finite? && raw_cost_basis.positive?
+      return nil unless %w[cost_basis basis].include?(source_key)
+
+      raw_qty = any_of(simplefin_holding, %w[shares quantity qty units])
+      raw_market_value = any_of(simplefin_holding, %w[market_value current_value])
+      return nil unless decimal_value?(raw_qty) && decimal_value?(raw_market_value)
+
+      qty = parse_decimal(raw_qty)
+      market_value = parse_decimal(raw_market_value)
+      return nil unless qty >= 2 && market_value.positive?
+
+      share_price = market_value / qty
+      return nil unless share_price.positive?
+
+      per_share_distance = Math.log(raw_cost_basis.to_f / share_price.to_f).abs
+      total_distance = Math.log(raw_cost_basis.to_f / market_value.to_f).abs
+      per_share_distance < total_distance ? :per_share : :total
     end
 
     def resolve_security(symbol, description)

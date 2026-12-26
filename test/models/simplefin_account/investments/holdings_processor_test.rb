@@ -360,15 +360,71 @@ class SimplefinAccount::Investments::HoldingsProcessorTest < ActiveSupport::Test
     end
   end
 
+  test "allowlisted Vanguard snapshot with per-share cost_basis is not double-divided" do
+    vanguard_holdings = [
+      { "id" => "lot-1", "symbol" => "VASGX", "shares" => "331.216", "market_value" => "17153.68", "cost_basis" => "46.20878822279117" },
+      { "id" => "lot-2", "symbol" => "VOO",   "shares" => "30.8502", "market_value" => "20999.11", "cost_basis" => "490.0739703470318" },
+      { "id" => "lot-3", "symbol" => "VASIX", "shares" => "805.221", "market_value" => "12174.94", "cost_basis" => "15.304680329996362" }
+    ]
+
+    account = Struct.new(:org_data, :raw_holdings_payload).new({ "name" => "Vanguard" }, vanguard_holdings)
+    processor = SimplefinAccount::Investments::HoldingsProcessor.new(account)
+
+    assert_equal true, processor.send(:institution_reports_total_basis?)
+    assert_equal false, processor.send(:snapshot_uses_total_basis?)
+
+    position = process_single_holding(vanguard_holdings.first, org_data: { "name" => "Vanguard" })
+    assert_in_delta 46.21, position[:cost_basis].to_f, 0.01
+  end
+
+  test "allowlisted Vanguard snapshot with total cost_basis is still divided by qty" do
+    vanguard_holdings = [
+      { "id" => "lot-1", "symbol" => "VTI", "shares" => "139.00", "market_value" => "22626.42", "cost_basis" => "22004.40" },
+      { "id" => "lot-2", "symbol" => "VXUS", "shares" => "200.00", "market_value" => "12000.00", "cost_basis" => "9000.00" }
+    ]
+
+    account = Struct.new(:org_data, :raw_holdings_payload).new({ "name" => "Vanguard" }, vanguard_holdings)
+    processor = SimplefinAccount::Investments::HoldingsProcessor.new(account)
+
+    assert_equal true, processor.send(:snapshot_uses_total_basis?)
+
+    position = process_single_holding(vanguard_holdings.first, org_data: { "name" => "Vanguard" })
+    assert_in_delta 158.31, position[:cost_basis].to_f, 0.01
+  end
+
+  test "allowlisted snapshot with one large winner alongside total-basis holdings still divides by qty" do
+    holdings = [
+      { "id" => "lot-1", "symbol" => "NVDA", "shares" => "100", "market_value" => "20000.00", "cost_basis" => "1000.00" },
+      { "id" => "lot-2", "symbol" => "VTI",  "shares" => "139", "market_value" => "22626.42", "cost_basis" => "22004.40" },
+      { "id" => "lot-3", "symbol" => "VXUS", "shares" => "200", "market_value" => "12000.00", "cost_basis" => "9000.00" }
+    ]
+
+    account = Struct.new(:org_data, :raw_holdings_payload).new({ "name" => "Vanguard" }, holdings)
+    processor = SimplefinAccount::Investments::HoldingsProcessor.new(account)
+
+    assert_equal true, processor.send(:snapshot_uses_total_basis?)
+  end
+
+  test "allowlisted snapshot falls back to total basis when market_value is absent" do
+    holdings = [
+      { "id" => "lot-1", "symbol" => "VTI", "shares" => "139.00", "cost_basis" => "22004.40" }
+    ]
+
+    account = Struct.new(:org_data, :raw_holdings_payload).new({ "name" => "Vanguard" }, holdings)
+    processor = SimplefinAccount::Investments::HoldingsProcessor.new(account)
+
+    assert_equal true, processor.send(:snapshot_uses_total_basis?)
+  end
+
   private
-    def process_single_holding(holding)
+    def process_single_holding(holding, org_data: nil)
       processor = SimplefinAccount::Investments::HoldingsProcessor.new(nil)
       processor.stubs(:holdings_data).returns([ holding ])
       processor.stubs(:account).returns(accounts(:investment))
       processor.stubs(:resolve_security).returns(securities(:aapl))
-      processor.stubs(:institution_reports_total_basis?).returns(false)
+      processor.stubs(:institution_reports_total_basis?).returns(false) if org_data.nil?
       processor.stubs(:simplefin_account).returns(
-        stub(id: "sfa-test", name: "Test Investment Account", account_provider: nil)
+        stub(id: "sfa-test", name: "Test Investment Account", account_provider: nil, org_data: org_data)
       )
       processor.send(:simplefin_account).stubs(:with_lock).yields
 

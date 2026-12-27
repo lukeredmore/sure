@@ -53,6 +53,18 @@ class Api::V1::FamilySettingsControllerTest < ActionDispatch::IntegrationTest
     assert_not response_body.key?("vector_store_id")
   end
 
+  test "normalizes last business day month_start_day for mobile clients" do
+    @family.update!(month_start_day: Family::LAST_BUSINESS_DAY)
+
+    get api_v1_family_settings_url, headers: api_headers(@api_key)
+
+    assert_response :success
+    response_body = JSON.parse(response.body)
+
+    assert_equal 28, response_body["month_start_day"]
+    assert_equal "last_business_day", response_body["month_start_mode"]
+  end
+
   test "requires authentication" do
     get api_v1_family_settings_url
 

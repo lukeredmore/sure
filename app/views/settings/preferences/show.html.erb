@@ -76,7 +76,7 @@
       <%= form.hidden_field :redirect_to, value: "preferences" %>
       <%= form.fields_for :family do |family_form| %>
         <%= family_form.select :month_start_day,
-            (1..28).map { |day| [localized_ordinal(day), day] },
+            (1..28).map { |day| [localized_ordinal(day), day] } + [[t(".month_start_day_last_business_day"), Family::LAST_BUSINESS_DAY]],
             { label: t(".month_start_day"), hint: t(".month_start_day_hint") },
             { data: { auto_submit_form_target: "auto" } } %>
         <% if @user.family.uses_custom_month_start? %>

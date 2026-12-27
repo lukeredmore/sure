@@ -68,8 +68,16 @@ export default class extends Controller {
     const url = event.detail?.url;
     if (url) {
       try {
-        const nextPath = new URL(url, window.location.origin).pathname;
-        this.#syncActiveAccount(nextPath);
+        const nextUrl = new URL(url, window.location.origin);
+        this.#syncActiveAccount(nextUrl.pathname);
+        // Same-URL visits are Turbo morph refreshes (e.g. form saves); never
+        // hide page content or collapse scroll position for them.
+        if (
+          nextUrl.pathname === window.location.pathname &&
+          nextUrl.search === window.location.search
+        ) {
+          return;
+        }
       } catch {
         // Ignore malformed URLs
       }

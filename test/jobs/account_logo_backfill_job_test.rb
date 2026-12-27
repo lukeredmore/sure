@@ -42,9 +42,11 @@ class AccountLogoBackfillJobTest < ActiveJob::TestCase
     item = SimplefinItem.create!(family: account.family, name: "Fidelity", access_url: "https://user:pass@bridge.simplefin.org/simplefin")
     sfa = SimplefinAccount.create!(
       simplefin_item: item,
-      simplefin_id: "sfa-logo-test",
+      account_id: "sfa-logo-test",
+      account_type: "checking",
       name: "Checking",
       currency: "USD",
+      current_balance: 1000,
       org_data: { "name" => "Fidelity", "url" => "https://www.fidelity.com" }
     )
 

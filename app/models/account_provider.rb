@@ -25,6 +25,10 @@ class AccountProvider < ApplicationRecord
   # Linking an account the user ignored during setup is how they take it back.
   after_create :stop_ignoring_provider_account, if: -> { provider.respond_to?(:ignored?) }
 
+  # Provider-linked accounts inherit their institution domain from the provider
+  # rather than writing accounts.institution_domain, so enqueue logo fetching on link.
+  after_commit :fetch_account_logo, on: :create
+
   # Returns the provider adapter for this connection
   def adapter
     Provider::Factory.create_adapter(provider, account: account)
@@ -42,6 +46,10 @@ class AccountProvider < ApplicationRecord
     # after the provider was loaded is seen, and one still running waits.
     def stop_ignoring_provider_account
       provider.with_lock { provider.update!(ignored: false) if provider.ignored? }
+    end
+
+    def fetch_account_logo
+      AccountLogoFetchJob.perform_paced(account) if account&.logo_auto_fetchable?
     end
 
     def financekit_has_exclusive_writer

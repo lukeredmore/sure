@@ -821,6 +821,40 @@ class Account::ChartableTest < ActiveSupport::TestCase
     assert account.reload.net_contributions_comparable?(value_dates: [ day_one - 1 ]), "a reload reads the earlier deposit"
   end
 
+  test "balance_series and net_contributions_incomplete? hit cache on repeat calls and invalidate on data changes" do
+    day_one = Date.new(2026, 3, 2)
+    account = create_portfolio_account(family: families(:empty))
+    lay_balance account: account, date: day_one, opening: 1_000, closing: 1_200, cash_flow: 0, market_flow: 200
+    period = Period.custom(start_date: day_one, end_date: day_one)
+    memory_cache = ActiveSupport::Cache::MemoryStore.new
+    Rails.stubs(:cache).returns(memory_cache)
+
+    first_balance = Account.find(account.id).balance_series(period: period, interval: "1 day")
+    assert_equal 1_200, first_balance.values.last.value.amount
+
+    Balance::ChartSeriesBuilder.any_instance.expects(:balance_series).never
+    cached_balance = Account.find(account.id).balance_series(period: period, interval: "1 day")
+    assert_equal 1_200, cached_balance.values.last.value.amount
+    Balance::ChartSeriesBuilder.any_instance.unstub(:balance_series)
+
+    # Updating a balance invalidates the cached balance series
+    account.balances.find_by!(date: day_one).update!(end_balance: 1_500)
+    updated_balance = Account.find(account.id).balance_series(period: period, interval: "1 day")
+    assert_equal 1_500, updated_balance.values.last.value.amount
+
+    # Net contributions + incomplete share one cached payload and invalidate on entry creation
+    first_nc = Account.find(account.id).balance_series(period: period, view: :net_contributions, interval: "1 day")
+    refute Account.find(account.id).net_contributions_incomplete?(period: period, interval: "1 day")
+
+    Portfolio::DailyReturns.any_instance.expects(:rows).never
+    cached_nc = Account.find(account.id).balance_series(period: period, view: :net_contributions, interval: "1 day")
+    assert_equal first_nc.values.map { |v| v.value.amount }, cached_nc.values.map { |v| v.value.amount }
+    Portfolio::DailyReturns.any_instance.unstub(:rows)
+
+    deposit account: account, date: day_one, amount: 100, currency: "EUR"
+    assert Account.find(account.id).net_contributions_incomplete?(period: period, interval: "1 day")
+  end
+
   private
     # Value minus net contributions at each point: what the chart reads as
     # performance.

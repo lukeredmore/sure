@@ -140,6 +140,15 @@ module TransactionsHelper
     TRANSACTION_ROW_SOURCES.flat_map { |pattern| Dir[Rails.root.join(pattern).to_s] }.sort.map { |file| File.read(file) }.join
   ).first(16)
 
+  COMPACT_TRANSACTION_ROW_SOURCES = (TRANSACTION_ROW_SOURCES + %w[
+    app/views/transactions/_compact_transaction.html.erb
+    app/components/DS/compact_row.rb
+  ]).freeze
+
+  COMPACT_TRANSACTION_ROW_SOURCES_DIGEST = Digest::SHA256.hexdigest(
+    COMPACT_TRANSACTION_ROW_SOURCES.flat_map { |pattern| Dir[Rails.root.join(pattern).to_s] }.sort.map { |file| File.read(file) }.join
+  ).first(16)
+
   # Fragment cache key for one row of the transactions list. Everything the
   # row shows or branches on is part of the key, so any change renders the
   # row fresh:
@@ -239,6 +248,58 @@ module TransactionsHelper
 
   def transaction_row_cached_fragment(entry, view_ctx:, in_split_group:, is_filtered: false)
     @preloaded_transaction_row_fragments&.[]([ entry.id, view_ctx, in_split_group, is_filtered ])
+  end
+
+  def compact_transaction_row_cache_key(entry, view_ctx:, in_split_group:, is_filtered: false, running_balance: nil, hide_balance: false, flat: false, density: :comfortable)
+    [
+      "compact_transaction_row",
+      COMPACT_TRANSACTION_ROW_SOURCES_DIGEST,
+      Current.family&.date_format,
+      running_balance&.amount,
+      running_balance&.currency&.iso_code,
+      hide_balance,
+      flat,
+      density,
+      *transaction_row_cache_key(entry, view_ctx: view_ctx, in_split_group: in_split_group, is_filtered: is_filtered)
+    ]
+  end
+
+  def preload_compact_transaction_row_fragments(entries, view_ctx:, is_filtered: false, in_split_group: false, running_balances: {}, hide_balance: false, flat: false, density: :comfortable)
+    return unless controller.perform_caching
+
+    @preloaded_compact_transaction_row_fragments ||= {}
+    pending = {}
+    entries.each do |entry|
+      next unless entry.entryable_type == "Transaction"
+
+      transaction = entry.entryable
+      next if transaction.transfer&.pending?
+
+      running_balance = running_balances[entry.id]
+      raw_key = compact_transaction_row_cache_key(
+        entry,
+        view_ctx: view_ctx,
+        in_split_group: in_split_group,
+        is_filtered: is_filtered,
+        running_balance: running_balance,
+        hide_balance: hide_balance,
+        flat: flat,
+        density: density
+      )
+      expanded = controller.combined_fragment_cache_key(raw_key)
+      pending[[ entry.id, view_ctx, in_split_group, is_filtered, flat, density ]] = ActiveSupport::Cache.expand_cache_key(expanded)
+    end
+    return if pending.empty?
+
+    hits = Rails.cache.read_multi(*pending.values.uniq)
+    pending.each do |lookup_key, cache_key|
+      html = hits[cache_key]
+      @preloaded_compact_transaction_row_fragments[lookup_key] = html.html_safe if html
+    end
+  end
+
+  def compact_transaction_row_cached_fragment(entry, view_ctx:, in_split_group:, is_filtered: false, flat: false, density: :comfortable)
+    @preloaded_compact_transaction_row_fragments&.[]([ entry.id, view_ctx, in_split_group, is_filtered, flat, density ])
   end
 
   # Name of the category an automatic assignment recorded — falls back to a

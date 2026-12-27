@@ -1,6 +1,7 @@
 module Account::Chartable
   extend ActiveSupport::Concern
   SPARKLINE_CACHE_VERSION = "v5-#{ExchangeRate::CONVERSION_CACHE_VERSION}"
+  CHART_SERIES_CACHE_VERSION = "v1-#{ExchangeRate::CONVERSION_CACHE_VERSION}"
 
   def favorable_direction
     classification == "asset" ? "up" : "down"
@@ -16,16 +17,24 @@ module Account::Chartable
   # caller already built for the same period and interval, so it is not
   # built again.
   def balance_series(period: Period.last_30_days, view: :balance, interval: nil, value_series: nil)
-    raise ArgumentError, "Invalid view type" unless [ :balance, :cash_balance, :holdings_balance, :gains, :net_contributions ].include?(view.to_sym)
-    if view.to_sym == :net_contributions
-      return net_contributions_series(period: period, interval: interval, value_series: value_series) if supports_trades?
+    view_sym = view.to_sym
+    raise ArgumentError, "Invalid view type" unless [ :balance, :cash_balance, :holdings_balance, :gains, :net_contributions ].include?(view_sym)
+    if view_sym == :net_contributions
+      return net_contributions_payload(period: period, interval: interval, value_series: value_series)[:series] if supports_trades?
 
-      view = :balance
+      view_sym = :balance
     end
 
-    builder = chart_series_builder(period: period, interval: interval)
+    compute = -> {
+      builder = chart_series_builder(period: period, interval: interval)
+      normalize_linked_investment_series(builder.send("#{view_sym}_series"), view: view_sym)
+    }
 
-    normalize_linked_investment_series(builder.send("#{view}_series"), view: view)
+    return compute.call unless persisted?
+
+    Rails.cache.fetch(chart_series_cache_key(period: period, view: view_sym, interval: interval), expires_in: 12.hours) do
+      compute.call
+    end
   end
 
   # True when a flow the net contributions line counts could not be valued,
@@ -34,10 +43,7 @@ module Account::Chartable
   def net_contributions_incomplete?(period: Period.last_30_days, interval: nil, value_dates: nil)
     return false unless supports_trades?
 
-    value_dates ||= balance_series(period: period, view: :balance, interval: interval).values.map(&:date)
-
-    chart_series_builder(period: period, interval: interval)
-      .net_contributions_incomplete?(anchor_date: net_contributions_anchor_date, dates: value_dates)
+    net_contributions_payload(period: period, interval: interval, value_dates: value_dates)[:incomplete]
   end
 
   # False when the Total value line over `value_dates` kept points from
@@ -196,5 +202,77 @@ module Account::Chartable
 
     def normalize_linked_investment_series(series, view: :balance)
       Balance::LinkedInvestmentSeriesNormalizer.new(account: self, series: series, view: view).normalize
+    end
+
+    def net_contributions_payload(period:, interval:, value_series: nil, value_dates: nil)
+      if value_dates.nil?
+        value_series ||= balance_series(period: period, view: :balance, interval: interval)
+        value_dates = value_series.values.map(&:date)
+      end
+
+      compute = -> {
+        value_series ||= balance_series(period: period, view: :balance, interval: interval)
+        builder = chart_series_builder(period: period, interval: interval)
+        {
+          series: net_contributions_series(period: period, interval: interval, value_series: value_series),
+          incomplete: builder.net_contributions_incomplete?(anchor_date: net_contributions_anchor_date, dates: value_dates)
+        }
+      }
+
+      return compute.call unless persisted?
+
+      dates_digest = Digest::SHA256.hexdigest(value_dates.map(&:iso8601).join(","))
+      key = chart_series_cache_key(period: period, view: :net_contributions, interval: interval, extra: dates_digest)
+      Rails.cache.fetch(key, expires_in: 12.hours) { compute.call }
+    end
+
+    def chart_series_cache_key(period:, view:, interval:, extra: nil)
+      parts = [
+        "account_chart_series",
+        CHART_SERIES_CACHE_VERSION,
+        view,
+        id,
+        updated_at&.to_f,
+        currency,
+        classification,
+        accountable_type,
+        opening_anchor_date,
+        opening_anchor_balance,
+        linked?,
+        period.start_date,
+        period.end_date,
+        interval || period.interval,
+        I18n.locale,
+        Current.family&.date_format,
+        self.class.rows_version(balances.pick(*self.class.rows_version_columns(Balance))),
+        extra
+      ]
+
+      if balance_type == :investment || supports_trades? || view.in?(%i[gains net_contributions])
+        holdings_version = holdings
+          .pick(Arel.sql("COUNT(*), COUNT(account_provider_id), MAX(holdings.updated_at)"))
+          .map { |v| v&.to_f }
+          .join("-")
+        parts.push(
+          holdings_version,
+          self.class.rows_version(entries.pick(*self.class.rows_version_columns(Entry))),
+          ExchangeRate.updated_at_version
+        )
+      end
+
+      if view == :net_contributions
+        leg_ids = entries.where(entryable_type: "Transaction").select(:entryable_id)
+        transfers_version = self.class.rows_version(
+          Transfer.where(inflow_transaction_id: leg_ids).or(Transfer.where(outflow_transaction_id: leg_ids))
+                  .pick(*self.class.rows_version_columns(Transfer))
+        )
+        security_prices_version = self.class.rows_version(
+          Security::Price.where(security_id: trades.select(:security_id))
+                         .pick(*self.class.rows_version_columns(Security::Price))
+        )
+        parts.push(transfers_version, security_prices_version, family&.latest_sync_completed_at&.to_f)
+      end
+
+      parts
     end
 end

@@ -15,7 +15,7 @@ class ReportsController < ApplicationController
   # The period types that follow the calendar, by length in months.
   PERIOD_MONTHS = { monthly: 1, quarterly: 3, ytd: 12, last_6_months: 6, last_12_months: 12 }.freeze
   # The views warmed after each sync, as their URLs carry them.
-  WARMED_PERIOD_TYPES = %i[monthly quarterly ytd last_6_months all_time].freeze
+  WARMED_PERIOD_TYPES = %i[monthly quarterly ytd last_6_months last_12_months all_time].freeze
 
   # Allow API key authentication for exports (for Google Sheets integration)
   # Note: We run authentication_for_export which handles both session and API key auth

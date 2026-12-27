@@ -213,6 +213,7 @@
             <div class="bg-container-inset rounded-xl p-1">
               <div class="bg-container shadow-border-xs rounded-lg">
                 <% flat_entries = helpers.dedupe_transfer_entries(activity_dates.flat_map(&:entries)) %>
+                <% helpers.preload_compact_transaction_row_fragments(flat_entries, view_ctx: "account", is_filtered: filtered?, running_balances: running_balances, hide_balance: filtered?, flat: true) %>
                 <% if Current.user.show_split_grouped? %>
                   <% helpers.group_split_entries(flat_entries, feed_data.split_parents).each do |item| %>
                     <% if item.is_a?(EntriesHelper::SplitGroup) %>
@@ -234,7 +235,11 @@
               </div>
             </div>
           <% else %>
-            <% helpers.preload_transaction_row_fragments(activity_dates.flat_map(&:entries), view_ctx: "account", is_filtered: filtered?) unless compact? %>
+            <% if compact? %>
+              <% helpers.preload_compact_transaction_row_fragments(activity_dates.flat_map(&:entries), view_ctx: "account", is_filtered: filtered?) %>
+            <% else %>
+              <% helpers.preload_transaction_row_fragments(activity_dates.flat_map(&:entries), view_ctx: "account", is_filtered: filtered?) %>
+            <% end %>
             <div class="space-y-4">
               <% activity_dates.each do |activity_date_data| %>
                 <%= render UI::Account::ActivityDate.new(

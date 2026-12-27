@@ -1,0 +1,55 @@
+module PagesHelper
+  def dashboard_investment_summary_cache_key(family:, period:)
+    [
+      "dashboard_investment_summary_v1",
+      family.build_cache_key("dash_inv_summary", invalidate_on_data_updates: true),
+      Current.user&.id,
+      Current.account_share_version,
+      I18n.locale,
+      family.date_format,
+      period.key,
+      period.start_date,
+      period.end_date,
+      family.entries_cache_version,
+      family.holdings_version,
+      ExchangeRate::CONVERSION_CACHE_VERSION,
+      ExchangeRate.updated_at_version,
+      dashboard_family_transfers_version(family),
+      dashboard_family_securities_version(family)
+    ]
+  end
+
+  def dashboard_net_worth_chart_cache_key(family:, balance_sheet:, period:)
+    [
+      "dashboard_net_worth_chart_v1",
+      family.build_cache_key("dash_nw_chart", invalidate_on_data_updates: true),
+      Current.user&.id,
+      Current.account_share_version,
+      balance_sheet.syncing?,
+      I18n.locale,
+      family.date_format,
+      period.key,
+      period.start_date,
+      period.end_date,
+      ExchangeRate::CONVERSION_CACHE_VERSION,
+      ExchangeRate.updated_at_version
+    ]
+  end
+
+  private
+    def dashboard_family_transfers_version(family)
+      leg_ids = family.entries.where(entryable_type: "Transaction").select(:entryable_id)
+      count, max_at = Transfer
+        .where(inflow_transaction_id: leg_ids)
+        .or(Transfer.where(outflow_transaction_id: leg_ids))
+        .pick(Arel.sql("count(*)"), Arel.sql("max(transfers.updated_at)"))
+      "#{count}-#{max_at&.to_f}"
+    end
+
+    def dashboard_family_securities_version(family)
+      count, max_at = Security
+        .where(id: Holding.where(account_id: family.accounts.select(:id)).select(:security_id))
+        .pick(Arel.sql("count(*)"), Arel.sql("max(securities.updated_at)"))
+      "#{count}-#{max_at&.to_f}"
+    end
+end

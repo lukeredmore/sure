@@ -1,5 +1,9 @@
 <%# locals: (entry:, balance_trend: nil, view_ctx: "global", is_filtered: false, in_split_group: false, running_balance: nil, hide_balance: false, flat: false, density: :comfortable) %>
 <% transaction = entry.entryable %>
+<% if (cached_row = compact_transaction_row_cached_fragment(entry, view_ctx: view_ctx, in_split_group: in_split_group, is_filtered: is_filtered, flat: flat, density: density)) %>
+  <%= cached_row %>
+<% else %>
+<% cache_unless transaction.transfer&.pending?, compact_transaction_row_cache_key(entry, view_ctx: view_ctx, in_split_group: in_split_group, is_filtered: is_filtered, running_balance: running_balance, hide_balance: hide_balance, flat: flat, density: density), expires_in: 12.hours, skip_digest: true do %>
 <% show_date = flat %>
 <% show_balance = flat && view_ctx == "account" && !hide_balance %>
 <% show_notes = Current.user.transactions_show_notes? %>
@@ -116,4 +120,6 @@
       <% end %>
     <% end %>
   <% end %>
+<% end %>
+<% end %>
 <% end %>

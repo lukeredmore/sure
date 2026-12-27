@@ -1,5 +1,6 @@
 <%# locals: (balance_sheet:, period:, **args) %>
 
+<% cache dashboard_net_worth_chart_cache_key(family: Current.family, balance_sheet: balance_sheet, period: period), expires_in: 12.hours, skip_digest: true do %>
 <div id="net-worth-chart">
   <% series = balance_sheet.net_worth_series(period: period) %>
   <div class="flex justify-between gap-4 px-4">
@@ -31,3 +32,4 @@
   <% end %>
 
 </div>
+<% end %>

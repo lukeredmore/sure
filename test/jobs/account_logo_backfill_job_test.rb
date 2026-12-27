@@ -35,4 +35,27 @@ class AccountLogoBackfillJobTest < ActiveJob::TestCase
     # Starts over after the last batch.
     assert_enqueued_with(job: AccountLogoFetchJob, args: [ first ])
   end
+
+  test "queues a fetch on provider link and backfill when domain comes from the provider" do
+    Account.update_all(institution_domain: nil)
+    account = accounts(:depository)
+    item = SimplefinItem.create!(family: account.family, name: "Fidelity", access_url: "https://user:pass@bridge.simplefin.org/simplefin")
+    sfa = SimplefinAccount.create!(
+      simplefin_item: item,
+      simplefin_id: "sfa-logo-test",
+      name: "Checking",
+      currency: "USD",
+      org_data: { "name" => "Fidelity", "url" => "https://www.fidelity.com" }
+    )
+
+    assert_enqueued_with(job: AccountLogoFetchJob, args: [ account ]) do
+      AccountProvider.create!(account: account, provider: sfa)
+    end
+    clear_enqueued_jobs
+
+    AccountLogoBackfillJob.perform_now
+
+    assert_enqueued_jobs 1, only: AccountLogoFetchJob
+    assert_enqueued_with(job: AccountLogoFetchJob, args: [ account ])
+  end
 end

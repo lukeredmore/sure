@@ -17,13 +17,14 @@ class AccountLogoBackfillJob < ApplicationJob
     batch = accounts.limit(batch_size).to_a if batch.empty? && cursor
 
     Rails.cache.write(CURSOR_KEY, (batch.last.id if batch.size == batch_size))
-    batch.each { |account| AccountLogoFetchJob.perform_paced(account) }
+    batch.each { |account| AccountLogoFetchJob.perform_paced(account) if account.logo_auto_fetchable? }
   end
 
   private
     def accounts
       Account.visible
-        .where.not(institution_domain: [ nil, "" ])
+        .with_logo_data
+        .where("NULLIF(accounts.institution_domain, '') IS NOT NULL OR EXISTS (SELECT 1 FROM account_providers WHERE account_providers.account_id = accounts.id)")
         .logo_automatic
         .where.missing(:logo_attachment)
         .order(:id)

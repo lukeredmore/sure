@@ -18,19 +18,41 @@ module Money::Formatting
   FAST_FORMAT_KEYS = %i[unit precision delimiter separator format].freeze
   DELIMITER_REGEX = /(\d)(?=(\d\d\d)+(?!\d))/
 
+  def self.fast_round_mode_for(locale)
+    @fast_round_modes ||= {}
+    @fast_round_modes[[ locale.to_sym, I18n.backend.object_id ]] ||= begin
+      number_i18n = I18n.translate(:"number.format", locale: locale, default: {})
+      currency_i18n = number_i18n.merge(I18n.translate(:"number.currency.format", locale: locale, default: {}))
+      precision_i18n = number_i18n.merge(I18n.translate(:"number.precision.format", locale: locale, default: {}))
+
+      if currency_i18n[:significant] || currency_i18n[:strip_insignificant_zeros] ||
+         currency_i18n.key?(:delimiter_pattern) || precision_i18n.key?(:delimiter_pattern)
+        :slow
+      else
+        currency_i18n.fetch(:round_mode) { precision_i18n.fetch(:round_mode, :default) }.to_sym
+      end
+    end
+  end
+
   def format(options = {})
-    options = options.dup
-    requested_locale = options.delete(:locale)
-    locale = requested_locale || I18n.locale
-    indian_grouping = options.delete(:indian_grouping)
-    opts = format_options(locale, indian_grouping: indian_grouping).merge(options)
+    if options.empty?
+      locale = I18n.locale
+      opts = format_options(locale)
+      explicit_locale = false
+    else
+      options = options.dup
+      requested_locale = options.delete(:locale)
+      locale = requested_locale || I18n.locale
+      indian_grouping = options.delete(:indian_grouping)
+      opts = format_options(locale, indian_grouping: indian_grouping).merge(options)
+      explicit_locale = requested_locale.present? && requested_locale.to_sym != I18n.locale.to_sym
+    end
 
     # Rails resolves number.format settings (strip_insignificant_zeros, ...)
     # from the locale passed to number_to_currency. Bypass the fast path when
     # the caller asked for a locale other than the active one so those settings
     # come from the requested locale.
-    explicit_locale = requested_locale.present? && requested_locale.to_sym != I18n.locale.to_sym
-    fast = fast_format(opts) unless explicit_locale
+    fast = fast_format(opts, locale) unless explicit_locale
     return fast if fast
 
     slow_opts = opts.merge(locale: locale)
@@ -70,19 +92,13 @@ module Money::Formatting
     # number_to_currency resolves its options (several I18n lookups and merges) once per
     # converter on every call. For the options built above this gives the same string;
     # nil leaves the rest (significant digits, stripped zeros, custom keys) to it.
-    def fast_format(opts)
+    def fast_format(opts, locale = I18n.locale)
       precision, format, unit = opts.values_at(:precision, :format, :unit)
-      return unless (opts.keys - FAST_FORMAT_KEYS).empty? && precision.is_a?(Integer) && precision >= 0 &&
+      return unless opts.each_key.all? { |k| FAST_FORMAT_KEYS.include?(k) } && precision.is_a?(Integer) && precision >= 0 &&
         format.is_a?(String) && unit.is_a?(String) && amount.finite?
 
-      number_i18n = I18n.translate(:"number.format", default: {})
-      currency_i18n = number_i18n.merge(I18n.translate(:"number.currency.format", default: {}))
-      return if currency_i18n[:significant] || currency_i18n[:strip_insignificant_zeros]
-
-      precision_i18n = number_i18n.merge(I18n.translate(:"number.precision.format", default: {}))
-      return if currency_i18n.key?(:delimiter_pattern) || precision_i18n.key?(:delimiter_pattern)
-
-      round_mode = currency_i18n.fetch(:round_mode) { precision_i18n.fetch(:round_mode, :default) }
+      round_mode = Money::Formatting.fast_round_mode_for(locale)
+      return if round_mode == :slow
 
       number = amount
       if number.negative?

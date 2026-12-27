@@ -194,8 +194,8 @@ module TransactionsHelper
       can_reconcile_account?(entry.account),
       (manual_account?(entry.account) if transfer.present?),
       counterpart.present? && @accessible_account_ids&.include?(counterpart.id),
-      Setting.brand_fetch_logo_size,
-      Setting.brand_fetch_client_id.presence&.then { |id| Digest::SHA256.hexdigest(id) },
+      (@brand_fetch_logo_size ||= Setting.brand_fetch_logo_size),
+      (defined?(@brand_fetch_client_id_digest) ? @brand_fetch_client_id_digest : (@brand_fetch_client_id_digest = Setting.brand_fetch_client_id.presence&.then { |id| Digest::SHA256.hexdigest(id) })),
       entry.cache_key_with_version,
       transaction.cache_key_with_version,
       account_key.(entry.account),
@@ -208,6 +208,37 @@ module TransactionsHelper
       (category_key.(other_leg.category) if transfer && !outflow_leg),
       transaction.activity_security&.cache_key_with_version
     ]
+  end
+
+  # Batch-reads cached transaction row fragments in a single Redis MGET instead
+  # of one GET per row. Rows that miss fall through to `cache_unless` in
+  # `_transaction.html.erb` and populate the exact same cache key.
+  def preload_transaction_row_fragments(entries, view_ctx:, is_filtered: false, in_split_group: false)
+    return unless controller.perform_caching
+
+    @preloaded_transaction_row_fragments ||= {}
+    pending = {}
+    entries.each do |entry|
+      next unless entry.entryable_type == "Transaction"
+
+      transaction = entry.entryable
+      next if transaction.transfer&.pending?
+
+      raw_key = transaction_row_cache_key(entry, view_ctx: view_ctx, in_split_group: in_split_group, is_filtered: is_filtered)
+      expanded = controller.combined_fragment_cache_key(raw_key)
+      pending[[ entry.id, view_ctx, in_split_group, is_filtered ]] = ActiveSupport::Cache.expand_cache_key(expanded)
+    end
+    return if pending.empty?
+
+    hits = Rails.cache.read_multi(*pending.values.uniq)
+    pending.each do |lookup_key, cache_key|
+      html = hits[cache_key]
+      @preloaded_transaction_row_fragments[lookup_key] = html.html_safe if html
+    end
+  end
+
+  def transaction_row_cached_fragment(entry, view_ctx:, in_split_group:, is_filtered: false)
+    @preloaded_transaction_row_fragments&.[]([ entry.id, view_ctx, in_split_group, is_filtered ])
   end
 
   # Name of the category an automatic assignment recorded — falls back to a

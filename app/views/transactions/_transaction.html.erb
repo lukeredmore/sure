@@ -6,6 +6,9 @@
     busts it; list any new partial or component in TRANSACTION_ROW_SOURCES.
     A pending transfer match is never cached: its confirm and reject forms
     embed the session's CSRF token, and the session may not be loaded yet. %>
+<% if (cached_row = transaction_row_cached_fragment(entry, view_ctx: view_ctx, in_split_group: in_split_group, is_filtered: is_filtered)) %>
+  <%= cached_row %>
+<% else %>
 <% cache_unless transaction.transfer&.pending?, transaction_row_cache_key(entry, view_ctx: view_ctx, in_split_group: in_split_group, is_filtered: is_filtered), expires_in: 12.hours, skip_digest: true do %>
 <% transaction_security_logo_url = transaction.activity_security&.display_logo_url %>
 <% drawer_params = { view_ctx: view_ctx, is_filtered: is_filtered } %>
@@ -174,5 +177,6 @@
       </div>
     </div>
   <% end %>
+<% end %>
 <% end %>
 <% end %>

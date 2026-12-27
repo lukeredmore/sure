@@ -171,6 +171,16 @@ class AccountsHelperTest < ActionView::TestCase
     assert_not_equal before, sidebar_key
   end
 
+  test "sidebar cache key is shared across different account pages" do
+    request.path = "/accounts/#{accounts(:depository).id}"
+    first_key = sidebar_key
+
+    request.path = "/accounts/#{accounts(:credit_card).id}"
+    second_key = sidebar_key
+
+    assert_equal first_key, second_key
+  end
+
   private
     def sidebar_key
       account_sidebar_tabs_cache_key(family: @user.family, active_tab: "all", mobile: false)

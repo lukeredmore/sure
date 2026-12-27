@@ -354,4 +354,8 @@ class MoneyTest < ActiveSupport::TestCase
     Money.new(1000).exchange_to(:jpy, custom_rate: -1)
   end
 end
+
+  test "raises validation error on invalid source types" do
+    assert_raises(ActiveModel::ValidationError) { Money.new("100") }
+  end
 end

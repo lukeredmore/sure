@@ -356,6 +356,13 @@ class UI::Account::Chart < ApplicationComponent
     with_activity_filters(chart_params, @activity_filters)
   end
 
+  # When a dragged range set q[start_date]/q[end_date], picking a preset
+  # replaces them, so the activity feed must reload too. Otherwise only the
+  # chart frame needs to update.
+  def chart_only_period_switch?
+    @activity_filters == activity_filters_outliving_range
+  end
+
   # Hidden fields the chart-view select submits with the view, as
   # [name, value] pairs: a range dragged on the chart (a custom period, which
   # unlike a preset is not remembered for the user) and the activity feed's

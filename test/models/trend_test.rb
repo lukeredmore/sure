@@ -55,4 +55,8 @@ class TrendTest < ActiveSupport::TestCase
     assert_equal(-Float::INFINITY, Trend.new(current: -100, previous: 0).percent)
     assert_equal Float::INFINITY, Trend.new(current: 100, previous: 0).percent
   end
+
+  test "raises validation error when current is blank" do
+    assert_raises(ActiveModel::ValidationError) { Trend.new(current: nil, previous: 0) }
+  end
 end

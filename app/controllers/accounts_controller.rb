@@ -94,16 +94,7 @@ class AccountsController < ApplicationController
     # separately, a render crossing midnight shows a chart projecting from one
     # date beside a table shaded against another.
     @as_of = Date.current
-    @accessible_account_ids = Current.user.accessible_accounts.pluck(:id).to_set
-    @reconciliation_indicator = if Current.family.manual_reconciliation?
-      Account::ReconciliationIndicator.for_accounts([ @account ])[@account.id]
-    end
     @q = activity_search_params
-    # The account and its provider links are preloaded once for every row: a
-    # balance update's label depends on whether the account is linked.
-    entries = @account.entries.excluding_split_parents.search(@q.except(:balance_updates), family).reverse_chronological
-      .includes(:entryable, account: [ :account_providers, :plaid_account, :simplefin_account ])
-    entries = entries.excluding_balance_updates unless show_balance_updates?
     if statement_tab_active?
       build_statement_tab_data
       return render_statement_tab_frame if statement_tab_frame_request?
@@ -130,6 +121,31 @@ class AccountsController < ApplicationController
     @chart_card_requested = chart_card_requested?
     @loan_chart = loan_payoff_chart(@account, as_of: @as_of, period: @period, projection: @loan_projection,
                                     extra_projection: @loan_extra_projection) if @chart_card_requested
+
+    if chart_only_frame_request?
+      return render(
+        UI::Account::Chart.new(
+          account: @account,
+          period: @period,
+          view: @chart_view,
+          loan_chart: @loan_chart,
+          extra_repayment: @extra_repayment,
+          activity_filters: @q,
+          net_contributions: true
+        ),
+        layout: false
+      )
+    end
+
+    @accessible_account_ids = Current.user.accessible_accounts.pluck(:id).to_set
+    @reconciliation_indicator = if Current.family.manual_reconciliation?
+      Account::ReconciliationIndicator.for_accounts([ @account ])[@account.id]
+    end
+    # The account and its provider links are preloaded once for every row: a
+    # balance update's label depends on whether the account is linked.
+    entries = @account.entries.excluding_split_parents.search(@q.except(:balance_updates), family).reverse_chronological
+      .includes(:entryable, account: [ :account_providers, :plaid_account, :simplefin_account ])
+    entries = entries.excluding_balance_updates unless show_balance_updates?
 
     effective_default = if Current.user.preview_features_enabled? && Current.user.transactions_per_page.present?
       Current.user.transactions_per_page
@@ -487,6 +503,14 @@ class AccountsController < ApplicationController
 
       request.headers["Turbo-Frame"].in?([
         helpers.dom_id(@account, :container),
+        helpers.dom_id(@account, :chart),
+        helpers.dom_id(@account, :chart_details)
+      ])
+    end
+
+    def chart_only_frame_request?
+      turbo_frame_request? && request.headers["Turbo-Frame"].in?([
+        helpers.dom_id(@account, :chart),
         helpers.dom_id(@account, :chart_details)
       ])
     end

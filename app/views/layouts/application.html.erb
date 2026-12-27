@@ -389,7 +389,31 @@ end %>
       state.scrollTop = el.scrollTop;
     }
 
+    function syncActiveAccount() {
+      var match = window.location.pathname.match(/^\/accounts\/([\w-]+)/);
+      var activePath = match ? "/accounts/" + match[1] : null;
+      var root = container();
+      if (!root) return;
+      var links = root.querySelectorAll('a[href^="/accounts/"]');
+      for (var i = 0; i < links.length; i++) {
+        var link = links[i];
+        var isActive = activePath !== null && link.getAttribute("href") === activePath;
+        link.classList.toggle("bg-container", isActive);
+        link.classList.toggle("hover:bg-surface-hover", !isActive);
+        if (isActive) {
+          link.setAttribute("data-active-account", "true");
+          if (!state.groupStates) {
+            var d = link.closest("details");
+            if (d) d.open = true;
+          }
+        } else {
+          link.removeAttribute("data-active-account");
+        }
+      }
+    }
+
     function restore() {
+      syncActiveAccount();
       var el = container();
       if (!el || !state.groupStates) return;
       var activeKey = activeGroupKey();

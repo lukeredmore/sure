@@ -44,7 +44,7 @@
       <%= render UI::PeriodPicker.new(
         selected: period_picker_selected,
         url: account_path(account),
-        frame: (dom_id(account, :chart) if chart_only_period_switch?),
+        frame: chart_only_period_switch? ? dom_id(account, :chart) : dom_id(account, :container),
         extra_params: period_picker_extra_params,
         custom_extra_params: period_picker_custom_extra_params,
         options: period_picker_options

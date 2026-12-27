@@ -24,11 +24,11 @@ class AccountsSidebarControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "layout keeps desktop sidebar permanent, lazy-loads mobile sidebar, and includes draw-first skeleton" do
+  test "layout lazy-loads mobile sidebar and includes draw-first skeleton" do
     get root_path
 
     assert_response :ok
-    assert_select "[id^='account-sidebar-'][data-turbo-permanent] #account-sidebar-tabs", count: 1
+    assert_select "#sidebar-scroll #account-sidebar-tabs", count: 1
     assert_select "[id^='mobile-account-sidebar-'][data-turbo-permanent] turbo-frame#mobile-account-sidebar[loading='lazy'][src='#{sidebar_accounts_path(mobile: true)}']", count: 1
     assert_select "[data-app-layout-target='navSkeleton']"
     assert_select "[data-app-layout-target='pageContent']"

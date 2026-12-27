@@ -47,7 +47,7 @@ class Budget < ApplicationRecord
     def param_to_date(param, family: nil)
       base_date = Date.strptime(param, PARAM_DATE_FORMAT)
       if family&.uses_custom_month_start?
-        Date.new(base_date.year, base_date.month, family.month_start_day)
+        family.month_start_date_for_month(base_date.year, base_date.month)
       else
         base_date.beginning_of_month
       end
@@ -126,7 +126,11 @@ class Budget < ApplicationRecord
       end
 
       def latest_valid_budget_start_date(family)
-        if family.uses_custom_month_start?
+        if family.last_business_day_month_start?
+          current_start = family.current_custom_month_period.start_date
+          target = Date.new(current_start.year, current_start.month, 1) >> 24
+          family.month_start_date_for_month(target.year, target.month)
+        elsif family.uses_custom_month_start?
           family.current_custom_month_period.start_date + 2.years
         else
           Date.current.beginning_of_month + 2.years
@@ -410,14 +414,24 @@ class Budget < ApplicationRecord
   end
 
   def previous_budget_param
-    previous_date = start_date - 1.month
+    previous_date = if family.last_business_day_month_start?
+      prev_month = Date.new(start_date.year, start_date.month, 1) << 1
+      family.month_start_date_for_month(prev_month.year, prev_month.month)
+    else
+      start_date - 1.month
+    end
     return nil unless self.class.budget_date_valid?(previous_date, family: family)
 
     self.class.date_to_param(previous_date)
   end
 
   def next_budget_param
-    next_date = start_date + 1.month
+    next_date = if family.last_business_day_month_start?
+      next_month = Date.new(start_date.year, start_date.month, 1) >> 1
+      family.month_start_date_for_month(next_month.year, next_month.month)
+    else
+      start_date + 1.month
+    end
     return nil unless self.class.budget_date_valid?(next_date, family: family)
 
     self.class.date_to_param(next_date)

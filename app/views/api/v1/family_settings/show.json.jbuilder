@@ -7,7 +7,9 @@ json.locale @family.locale
 json.date_format @family.date_format
 json.country @family.country
 json.timezone @family.timezone
-json.month_start_day @family.month_start_day
+# Stock mobile clients validate 1 <= month_start_day <= 28; expose mode alongside 28.
+json.month_start_day @family.last_business_day_month_start? ? 28 : @family.month_start_day
+json.month_start_mode "last_business_day" if @family.last_business_day_month_start?
 json.moniker @family.moniker
 json.default_account_sharing @family.default_account_sharing
 json.custom_enabled_currencies @family.custom_enabled_currencies?

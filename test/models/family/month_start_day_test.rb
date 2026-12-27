@@ -18,6 +18,31 @@ class Family::MonthStartDayTest < ActiveSupport::TestCase
 
     @family.month_start_day = 15
     assert @family.valid?
+
+    @family.month_start_day = Family::LAST_BUSINESS_DAY
+    assert @family.valid?
+
+    @family.month_start_day = -2
+    assert_not @family.valid?
+  end
+
+  test "last business day month start handles weekends and variable-length months without gaps" do
+    @family.month_start_day = Family::LAST_BUSINESS_DAY
+
+    assert @family.uses_custom_month_start?
+    assert @family.last_business_day_month_start?
+    assert_equal Date.new(2026, 1, 30), @family.month_start_date_for_month(2026, 1)
+    assert_equal Date.new(2026, 2, 27), @family.month_start_date_for_month(2026, 2)
+    assert_equal Date.new(2026, 3, 31), @family.month_start_date_for_month(2026, 3)
+    assert_equal Date.new(2026, 5, 29), @family.month_start_date_for_month(2026, 5)
+    assert_equal Date.new(2028, 2, 29), @family.month_start_date_for_month(2028, 2)
+
+    (Date.new(2026, 1, 1)..Date.new(2026, 12, 31)).each do |d|
+      s = @family.custom_month_start_for(d)
+      e = @family.custom_month_end_for(d)
+      assert d >= s && d <= e, "Expected #{d} in #{s}..#{e}"
+      assert_equal e + 1, @family.custom_month_start_for(e + 1), "Gap or overlap after #{e}"
+    end
   end
 
   test "uses_custom_month_start? returns false when month_start_day is 1" do

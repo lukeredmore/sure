@@ -172,11 +172,13 @@ class Assistant::Function::GetBudget < Assistant::Function
     end
 
     def shift_months(date, n)
-      shifted = date >> n
-      if family.uses_custom_month_start?
-        family.custom_month_start_for(shifted)
+      if family.last_business_day_month_start?
+        shifted_month = Date.new(date.year, date.month, 1) >> n
+        family.month_start_date_for_month(shifted_month.year, shifted_month.month)
+      elsif family.uses_custom_month_start?
+        family.custom_month_start_for(date >> n)
       else
-        shifted.beginning_of_month
+        (date >> n).beginning_of_month
       end
     end
 

@@ -156,9 +156,12 @@ class Family < ApplicationRecord
     users.with_preview_features.exists?
   end
 
+  LAST_BUSINESS_DAY = -1
+  VALID_MONTH_START_DAYS = [ *1..28, LAST_BUSINESS_DAY ].freeze
+
   validates :locale, inclusion: { in: I18n.available_locales.map(&:to_s) }
   validates :date_format, inclusion: { in: DATE_FORMATS.map(&:last) }
-  validates :month_start_day, inclusion: { in: 1..28 }
+  validates :month_start_day, inclusion: { in: VALID_MONTH_START_DAYS }
   validates :moniker, inclusion: { in: MONIKERS }
   validates :default_account_sharing, inclusion: { in: SHARING_DEFAULTS }
   validates :personal_budgets, inclusion: { in: [ true, false ] }
@@ -334,19 +337,35 @@ class Family < ApplicationRecord
     month_start_day != 1
   end
 
-  def custom_month_start_for(date)
-    if date.day >= month_start_day
-      Date.new(date.year, date.month, month_start_day)
+  def last_business_day_month_start?
+    month_start_day == LAST_BUSINESS_DAY
+  end
+
+  def month_start_date_for_month(year, month)
+    if last_business_day_month_start?
+      date = Date.new(year, month, -1)
+      date -= 1 if date.saturday?
+      date -= 2 if date.sunday?
+      date
     else
-      previous_month = date - 1.month
-      Date.new(previous_month.year, previous_month.month, month_start_day)
+      Date.new(year, month, month_start_day)
+    end
+  end
+
+  def custom_month_start_for(date)
+    current = month_start_date_for_month(date.year, date.month)
+    if date >= current
+      current
+    else
+      previous_month = Date.new(date.year, date.month, 1) << 1
+      month_start_date_for_month(previous_month.year, previous_month.month)
     end
   end
 
   def custom_month_end_for(date)
     start_date = custom_month_start_for(date)
-    next_month_start = start_date + 1.month
-    next_month_start - 1.day
+    next_month = Date.new(start_date.year, start_date.month, 1) >> 1
+    month_start_date_for_month(next_month.year, next_month.month) - 1.day
   end
 
   def current_custom_month_period

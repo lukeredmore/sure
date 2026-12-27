@@ -337,10 +337,10 @@ class SimplefinAccount::Investments::HoldingsProcessorTest < ActiveSupport::Test
     # A delisted, worthless position: SimpleFIN reports market_value 0.00 but a
     # non-zero purchase_price. Falling back to the purchase price stored it at
     # its cost, overstating holdings and the balance history's derived cash.
-    position = process_single_holding(
+    position = process_single_holding({
       "id" => "lot-worthless", "symbol" => "AAPL", "shares" => "1.00",
       "market_value" => "0.00", "cost_basis" => "100.00", "purchase_price" => "100.00"
-    )
+    })
 
     assert_in_delta 1.0, position[:quantity].to_f, 0.000001
     assert_equal 0, position[:amount].to_d

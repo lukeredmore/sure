@@ -127,7 +127,7 @@ end %>
         <% if content_for?(:sidebar) %>
           <%= yield :sidebar %>
         <% else %>
-          <div id="account-sidebar-<%= account_sidebar_version(Current.family) %>" data-turbo-permanent class="grow">
+          <div class="grow">
             <%= render "accounts/account_sidebar_tabs", family: Current.family, active_tab: @account_group_tab %>
           </div>
 

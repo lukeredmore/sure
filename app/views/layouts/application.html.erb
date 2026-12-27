@@ -30,8 +30,7 @@ end %>
     data-action="turbo:visit@document->app-layout#onVisit turbo:before-render@document->app-layout#onBeforeRender turbo:render@document->app-layout#onRender turbo:load@document->app-layout#onLoad turbo:fetch-request-error@document->app-layout#onVisitError turbo:frame-load->app-layout#onFrameLoad"
     data-app-layout-expanded-sidebar-class="<%= expanded_sidebar_class %>"
     data-app-layout-collapsed-sidebar-class="<%= collapsed_sidebar_class %>"
-    data-app-layout-user-id-value="<%= Current.user.id %>"
-    data-app-layout-sidebar-version-value="<%= account_sidebar_version(Current.family) %>">
+    data-app-layout-user-id-value="<%= Current.user.id %>">
     <%= link_to t("layouts.application.skip_to_main"), "#main",
         class: "sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:rounded-lg focus:bg-container focus:text-primary focus:shadow-border-xs" %>
 
@@ -44,7 +43,7 @@ end %>
         </div>
       <% end %>
 
-      <div id="mobile-account-sidebar-container" data-turbo-permanent>
+      <div id="mobile-account-sidebar-<%= account_sidebar_version(Current.family) %>" data-turbo-permanent>
         <%= turbo_frame_tag "mobile-account-sidebar",
             src: sidebar_accounts_path(mobile: true),
             loading: :lazy,
@@ -128,13 +127,8 @@ end %>
         <% if content_for?(:sidebar) %>
           <%= yield :sidebar %>
         <% else %>
-          <div id="account-sidebar-container" data-turbo-permanent class="grow">
-            <%= turbo_frame_tag "desktop-account-sidebar",
-                src: sidebar_accounts_path,
-                loading: :lazy,
-                target: "_top" do %>
-              <%= render "accounts/sidebar_skeleton" %>
-            <% end %>
+          <div id="account-sidebar-<%= account_sidebar_version(Current.family) %>" data-turbo-permanent class="grow">
+            <%= render "accounts/account_sidebar_tabs", family: Current.family, active_tab: @account_group_tab %>
           </div>
 
           <% if Current.family.trialing? && !self_hosted? %>

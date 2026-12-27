@@ -1,11 +1,12 @@
 import { Controller } from "@hotwired/stimulus";
 import { markLayoutAnimating } from "utils/layout_animating";
 
-const SIDEBAR_FRAME_IDS = ["desktop-account-sidebar", "mobile-account-sidebar"];
 const NAV_SKELETON_DELAY_MS = 90;
 
 // Connects to data-controller="app-layout"
 export default class extends Controller {
+  #skeletonTimer = null;
+
   static targets = [
     "leftSidebar",
     "rightSidebar",
@@ -13,10 +14,7 @@ export default class extends Controller {
     "navSkeleton",
     "pageContent",
   ];
-  static values = {
-    userId: String,
-    sidebarVersion: String,
-  };
+  static values = { userId: String };
   static classes = [
     "expandedSidebar",
     "collapsedSidebar",
@@ -25,9 +23,7 @@ export default class extends Controller {
   ];
 
   connect() {
-    this.#skeletonTimer = null;
     this.#syncActiveAccount(window.location.pathname);
-    this.#syncSidebarFreshness();
   }
 
   disconnect() {
@@ -97,15 +93,12 @@ export default class extends Controller {
   onLoad() {
     this.#clearNavSkeleton();
     this.#syncActiveAccount(window.location.pathname);
-    this.#syncSidebarFreshness();
   }
 
   onFrameLoad(event) {
-    const frame = event.target;
-    if (!SIDEBAR_FRAME_IDS.includes(frame?.id)) return;
-
-    frame.dataset.loadedVersion = this.sidebarVersionValue;
-    this.#syncActiveAccount(window.location.pathname);
+    if (event.target?.id === "mobile-account-sidebar") {
+      this.#syncActiveAccount(window.location.pathname);
+    }
   }
 
   #scheduleNavSkeleton() {
@@ -134,29 +127,13 @@ export default class extends Controller {
     }
   }
 
-  #syncSidebarFreshness() {
-    const version = this.sidebarVersionValue;
-    if (!version) return;
-
-    for (const id of SIDEBAR_FRAME_IDS) {
-      const frame = document.getElementById(id);
-      if (!frame || !frame.dataset.loadedVersion) continue;
-      if (frame.dataset.loadedVersion !== version) {
-        frame.dataset.loadedVersion = version;
-        frame.reload();
-      }
-    }
-  }
-
   #syncActiveAccount(pathname) {
     const match = pathname?.match(/^\/accounts\/([\w-]+)/);
     const activePath = match ? `/accounts/${match[1]}` : null;
 
-    for (const id of SIDEBAR_FRAME_IDS) {
-      const frame = document.getElementById(id);
-      if (!frame) continue;
-
-      const links = frame.querySelectorAll('a[href^="/accounts/"]');
+    const sidebars = document.querySelectorAll("#account-sidebar-tabs");
+    for (const sidebar of sidebars) {
+      const links = sidebar.querySelectorAll('a[href^="/accounts/"]');
       for (const link of links) {
         const isActive =
           activePath !== null && link.getAttribute("href") === activePath;

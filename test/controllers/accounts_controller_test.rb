@@ -1750,7 +1750,9 @@ class AccountsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "balance_reconciliation renders matching turbo frame, empty state, and rejects invalid dates" do
-    balance = @account.balances.create!(date: Date.current - 2.days, balance: 500, currency: @account.currency)
+    balance = @account.balances.find_or_create_by!(date: Date.current - 2.days, currency: @account.currency) do |b|
+      b.balance = 500
+    end
     frame_id = dom_id(@account, "reconciliation_#{balance.date}")
 
     get balance_reconciliation_account_url(@account, date: balance.date.iso8601)

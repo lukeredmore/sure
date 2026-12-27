@@ -84,6 +84,19 @@ module AccountsHelper
     end
   end
 
+  # Lightweight version stamp carried by the layout so the permanent sidebar
+  # frame only reloads after data, sharing, or user preference changes.
+  def account_sidebar_version(family)
+    Digest::SHA256.hexdigest([
+      family.build_cache_key("sidebar_frame_v1", invalidate_on_data_updates: true),
+      Current.user&.id,
+      Current.user&.updated_at&.to_i,
+      Current.account_share_version,
+      @account_group_tab,
+      I18n.locale
+    ].join(":"))[0, 16]
+  end
+
   # Cache key for `accounts/_account_sidebar_tabs.html.erb`.
   # Kept here (not in the ERB) so the partial stays render-only.
   #

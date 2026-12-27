@@ -1,16 +1,38 @@
 import { Controller } from "@hotwired/stimulus";
 import { markLayoutAnimating } from "utils/layout_animating";
 
-// Connects to data-controller="dialog"
+const SIDEBAR_FRAME_IDS = ["desktop-account-sidebar", "mobile-account-sidebar"];
+const NAV_SKELETON_DELAY_MS = 90;
+
+// Connects to data-controller="app-layout"
 export default class extends Controller {
-  static targets = ["leftSidebar", "rightSidebar", "mobileSidebar"];
-  static values = { userId: String };
+  static targets = [
+    "leftSidebar",
+    "rightSidebar",
+    "mobileSidebar",
+    "navSkeleton",
+    "pageContent",
+  ];
+  static values = {
+    userId: String,
+    sidebarVersion: String,
+  };
   static classes = [
     "expandedSidebar",
     "collapsedSidebar",
     "expandedTransition",
     "collapsedTransition",
   ];
+
+  connect() {
+    this.#skeletonTimer = null;
+    this.#syncActiveAccount(window.location.pathname);
+    this.#syncSidebarFreshness();
+  }
+
+  disconnect() {
+    this.#clearNavSkeleton();
+  }
 
   openMobileSidebar() {
     this.mobileSidebarTarget.classList.remove("hidden");
@@ -42,9 +64,125 @@ export default class extends Controller {
     this.#toggleSidebarWidth(this.rightSidebarTarget, false, "right");
   }
 
+  onVisit(event) {
+    if (this.hasMobileSidebarTarget) {
+      this.closeMobileSidebar();
+    }
+
+    const url = event.detail?.url;
+    if (url) {
+      try {
+        const nextPath = new URL(url, window.location.origin).pathname;
+        this.#syncActiveAccount(nextPath);
+      } catch {
+        // Ignore malformed URLs
+      }
+    }
+
+    this.#scheduleNavSkeleton();
+  }
+
+  onBeforeRender() {
+    this.#clearNavSkeleton();
+  }
+
+  onRender() {
+    this.#clearNavSkeleton();
+  }
+
+  onVisitError() {
+    this.#clearNavSkeleton();
+  }
+
+  onLoad() {
+    this.#clearNavSkeleton();
+    this.#syncActiveAccount(window.location.pathname);
+    this.#syncSidebarFreshness();
+  }
+
+  onFrameLoad(event) {
+    const frame = event.target;
+    if (!SIDEBAR_FRAME_IDS.includes(frame?.id)) return;
+
+    frame.dataset.loadedVersion = this.sidebarVersionValue;
+    this.#syncActiveAccount(window.location.pathname);
+  }
+
+  #scheduleNavSkeleton() {
+    this.#clearNavSkeleton();
+    if (!this.hasNavSkeletonTarget || !this.hasPageContentTarget) return;
+
+    this.#skeletonTimer = window.setTimeout(() => {
+      this.#skeletonTimer = null;
+      if (!this.hasNavSkeletonTarget || !this.hasPageContentTarget) return;
+
+      this.pageContentTarget.classList.add("hidden");
+      this.navSkeletonTarget.classList.remove("hidden");
+    }, NAV_SKELETON_DELAY_MS);
+  }
+
+  #clearNavSkeleton() {
+    if (this.#skeletonTimer) {
+      window.clearTimeout(this.#skeletonTimer);
+      this.#skeletonTimer = null;
+    }
+    if (this.hasNavSkeletonTarget) {
+      this.navSkeletonTarget.classList.add("hidden");
+    }
+    if (this.hasPageContentTarget) {
+      this.pageContentTarget.classList.remove("hidden");
+    }
+  }
+
+  #syncSidebarFreshness() {
+    const version = this.sidebarVersionValue;
+    if (!version) return;
+
+    for (const id of SIDEBAR_FRAME_IDS) {
+      const frame = document.getElementById(id);
+      if (!frame || !frame.dataset.loadedVersion) continue;
+      if (frame.dataset.loadedVersion !== version) {
+        frame.dataset.loadedVersion = version;
+        frame.reload();
+      }
+    }
+  }
+
+  #syncActiveAccount(pathname) {
+    const match = pathname?.match(/^\/accounts\/([\w-]+)/);
+    const activePath = match ? `/accounts/${match[1]}` : null;
+
+    for (const id of SIDEBAR_FRAME_IDS) {
+      const frame = document.getElementById(id);
+      if (!frame) continue;
+
+      const links = frame.querySelectorAll('a[href^="/accounts/"]');
+      for (const link of links) {
+        const isActive =
+          activePath !== null && link.getAttribute("href") === activePath;
+        link.classList.toggle("bg-container", isActive);
+        link.classList.toggle("hover:bg-surface-hover", !isActive);
+
+        if (isActive) {
+          link.dataset.activeAccount = "true";
+          const details = link.closest("details");
+          if (details) details.open = true;
+        } else {
+          delete link.dataset.activeAccount;
+        }
+      }
+    }
+  }
+
   #toggleSidebarWidth(el, isCurrentlyOpen, side) {
-    const expandedClasses = side === "left" ? [...this.expandedSidebarClasses, "border-r"] : [...this.expandedSidebarClasses, "border-l"];
-    const collapsedClasses = side === "left" ? [...this.collapsedSidebarClasses, "border-r-0"] : [...this.collapsedSidebarClasses, "border-l-0"];
+    const expandedClasses =
+      side === "left"
+        ? [...this.expandedSidebarClasses, "border-r"]
+        : [...this.expandedSidebarClasses, "border-l"];
+    const collapsedClasses =
+      side === "left"
+        ? [...this.collapsedSidebarClasses, "border-r-0"]
+        : [...this.collapsedSidebarClasses, "border-l-0"];
 
     markLayoutAnimating(el);
 

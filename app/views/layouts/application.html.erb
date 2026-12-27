@@ -27,9 +27,11 @@ end %>
   <div
     class="flex flex-col lg:flex-row h-full bg-surface"
     data-controller="app-layout privacy-mode sidebar-resize"
+    data-action="turbo:visit@document->app-layout#onVisit turbo:before-render@document->app-layout#onBeforeRender turbo:render@document->app-layout#onRender turbo:load@document->app-layout#onLoad turbo:fetch-request-error@document->app-layout#onVisitError turbo:frame-load->app-layout#onFrameLoad"
     data-app-layout-expanded-sidebar-class="<%= expanded_sidebar_class %>"
     data-app-layout-collapsed-sidebar-class="<%= collapsed_sidebar_class %>"
-    data-app-layout-user-id-value="<%= Current.user.id %>">
+    data-app-layout-user-id-value="<%= Current.user.id %>"
+    data-app-layout-sidebar-version-value="<%= account_sidebar_version(Current.family) %>">
     <%= link_to t("layouts.application.skip_to_main"), "#main",
         class: "sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:rounded-lg focus:bg-container focus:text-primary focus:shadow-border-xs" %>
 
@@ -42,12 +44,14 @@ end %>
         </div>
       <% end %>
 
-      <%= render(
-        "accounts/account_sidebar_tabs",
-        family: Current.family,
-        active_tab: @account_group_tab,
-        mobile: true
-      ) %>
+      <div id="mobile-account-sidebar-container" data-turbo-permanent>
+        <%= turbo_frame_tag "mobile-account-sidebar",
+            src: sidebar_accounts_path(mobile: true),
+            loading: :lazy,
+            target: "_top" do %>
+          <%= render "accounts/sidebar_skeleton" %>
+        <% end %>
+      </div>
     </div>
 
     <%# MOBILE - Top nav %>
@@ -124,8 +128,13 @@ end %>
         <% if content_for?(:sidebar) %>
           <%= yield :sidebar %>
         <% else %>
-          <div class="grow">
-            <%= render "accounts/account_sidebar_tabs", family: Current.family, active_tab: @account_group_tab %>
+          <div id="account-sidebar-container" data-turbo-permanent class="grow">
+            <%= turbo_frame_tag "desktop-account-sidebar",
+                src: sidebar_accounts_path,
+                loading: :lazy,
+                target: "_top" do %>
+              <%= render "accounts/sidebar_skeleton" %>
+            <% end %>
           </div>
 
           <% if Current.family.trialing? && !self_hosted? %>
@@ -194,11 +203,36 @@ end %>
 
       <%= yield :system_alerts %>
 
-      <% if content_for?(:page_header) %>
-        <%= yield :page_header %>
-      <% end %>
+      <div data-app-layout-target="navSkeleton" class="hidden space-y-6 py-2 animate-pulse" aria-busy="true">
+        <div class="space-y-2">
+          <div class="h-8 w-48 rounded-lg bg-loader"></div>
+          <div class="h-4 w-72 max-w-full rounded-lg bg-loader"></div>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="h-48 rounded-xl bg-container border border-tertiary p-4 space-y-3">
+            <div class="h-4 w-32 rounded bg-loader"></div>
+            <div class="h-32 rounded-lg bg-loader"></div>
+          </div>
+          <div class="h-48 rounded-xl bg-container border border-tertiary p-4 space-y-3">
+            <div class="h-4 w-32 rounded bg-loader"></div>
+            <div class="h-32 rounded-lg bg-loader"></div>
+          </div>
+        </div>
+        <div class="rounded-xl bg-container border border-tertiary p-4 space-y-3">
+          <div class="h-4 w-40 rounded bg-loader"></div>
+          <div class="h-10 rounded-lg bg-loader"></div>
+          <div class="h-10 rounded-lg bg-loader"></div>
+          <div class="h-10 rounded-lg bg-loader"></div>
+        </div>
+      </div>
 
-      <%= yield %>
+      <div data-app-layout-target="pageContent">
+        <% if content_for?(:page_header) %>
+          <%= yield :page_header %>
+        <% end %>
+
+        <%= yield %>
+      </div>
     <% end %>
 
     <% if assistant_enabled %>

@@ -4,9 +4,9 @@ class AccountsController < ApplicationController
 
   # Sparkline and sidebar frames render no layout: skip layout-only setup and
   # never start an auto-sync from them. Sidebar still restores @account_group_tab.
-  skip_before_action :sync_family, :set_default_chat, :detect_os, only: %i[sparkline sidebar]
-  skip_before_action :restore_active_tabs, only: :sparkline
-  before_action :set_account, only: %i[show activity_filters sparkline sync set_default remove_default clear_filter]
+  skip_before_action :sync_family, :set_default_chat, :detect_os, only: %i[sparkline sidebar balance_reconciliation]
+  skip_before_action :restore_active_tabs, only: %i[sparkline balance_reconciliation]
+  before_action :set_account, only: %i[show activity_filters sparkline balance_reconciliation sync set_default remove_default clear_filter]
   before_action :set_manageable_account, only: %i[logo_options toggle_active toggle_exclude_from_reports reconcile_all destroy unlink confirm_unlink select_provider]
   before_action :ensure_linked_account, only: %i[confirm_unlink unlink]
   include Periodable
@@ -98,6 +98,9 @@ class AccountsController < ApplicationController
     if statement_tab_active?
       build_statement_tab_data
       return render_statement_tab_frame if statement_tab_frame_request?
+    end
+    if grants_tab_frame_request?
+      return render partial: "equity_grants/tab_frame", locals: { account: @account }, layout: false
     end
 
     # Only for a response that will actually show the chart card. The payload
@@ -283,6 +286,16 @@ class AccountsController < ApplicationController
       @sparkline_series = @account.sparkline_series
       render layout: false
     end
+  end
+
+  def balance_reconciliation
+    date = Date.iso8601(params[:date].to_s)
+    balance = @account.balances.find_by(date: date, currency: @account.currency)
+    render partial: "accounts/show/balance_reconciliation_frame",
+           locals: { account: @account, balance: balance, date: date },
+           layout: false
+  rescue Date::Error
+    head :bad_request
   end
 
   # Loads the icons found for the domain into the account form's icon block,
@@ -660,6 +673,11 @@ class AccountsController < ApplicationController
 
     def statement_tab_active?
       @tab == "statements"
+    end
+
+    def grants_tab_frame_request?
+      @tab == "grants" && @account.investment&.stock_plan? && turbo_frame_request? &&
+        request.headers["Turbo-Frame"] == helpers.dom_id(@account, :grants_tab)
     end
 
     # Builds sync stats maps for all provider types to avoid N+1 queries in views

@@ -3,6 +3,8 @@ import "@hotwired/turbo-rails";
 import "controllers";
 import HwComboboxController from "controllers/hw_combobox_controller";
 
+Turbo.config.drive.progressBarDelay = 1000;
+
 // Fix hotwire_combobox race condition: when typing quickly, a slow response for
 // an early query (e.g. "A") can overwrite the correct results for the final query
 // (e.g. "AAPL"). We abort the previous in-flight request whenever a new one fires,

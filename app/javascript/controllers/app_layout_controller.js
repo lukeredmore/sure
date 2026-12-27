@@ -1,7 +1,7 @@
 import { Controller } from "@hotwired/stimulus";
 import { markLayoutAnimating } from "utils/layout_animating";
 
-const NAV_SKELETON_DELAY_MS = 90;
+const NAV_SKELETON_DELAY_MS = 300;
 
 // Connects to data-controller="app-layout"
 export default class extends Controller {
@@ -81,6 +81,10 @@ export default class extends Controller {
       } catch {
         // Ignore malformed URLs
       }
+    }
+
+    if (event.detail?.action === "restore") {
+      return;
     }
 
     this.#scheduleNavSkeleton();

@@ -78,5 +78,6 @@ class UI::Account::ActivityDateTest < ViewComponent::TestCase
     render_inline(component)
 
     assert_no_selector ".translation_missing"
+    assert_selector "turbo-frame##{dom_id(account, "reconciliation_#{balance.date}")}[loading='lazy']"
   end
 end

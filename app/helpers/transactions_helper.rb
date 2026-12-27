@@ -149,6 +149,31 @@ module TransactionsHelper
     COMPACT_TRANSACTION_ROW_SOURCES.flat_map { |pattern| Dir[Rails.root.join(pattern).to_s] }.sort.map { |file| File.read(file) }.join
   ).first(16)
 
+  TRADE_ROW_SOURCES = %w[
+    app/views/trades/_trade.html.erb
+    app/views/trades/_compact_trade.html.erb
+    app/views/investment_activity/_*.html.erb
+    app/helpers/transactions_helper.rb
+    app/components/DS/*.{rb,html.erb}
+    config/locales/**/*.yml
+  ].freeze
+
+  TRADE_ROW_SOURCES_DIGEST = Digest::SHA256.hexdigest(
+    TRADE_ROW_SOURCES.flat_map { |pattern| Dir[Rails.root.join(pattern).to_s] }.sort.map { |file| File.read(file) }.join
+  ).first(16)
+
+  VALUATION_ROW_SOURCES = %w[
+    app/views/valuations/_valuation.html.erb
+    app/views/valuations/_compact_valuation.html.erb
+    app/helpers/transactions_helper.rb
+    app/components/DS/*.{rb,html.erb}
+    config/locales/**/*.yml
+  ].freeze
+
+  VALUATION_ROW_SOURCES_DIGEST = Digest::SHA256.hexdigest(
+    VALUATION_ROW_SOURCES.flat_map { |pattern| Dir[Rails.root.join(pattern).to_s] }.sort.map { |file| File.read(file) }.join
+  ).first(16)
+
   # Fragment cache key for one row of the transactions list. Everything the
   # row shows or branches on is part of the key, so any change renders the
   # row fresh:
@@ -219,23 +244,33 @@ module TransactionsHelper
     ]
   end
 
-  # Batch-reads cached transaction row fragments in a single Redis MGET instead
-  # of one GET per row. Rows that miss fall through to `cache_unless` in
-  # `_transaction.html.erb` and populate the exact same cache key.
+  # Batch-reads cached row fragments (Transaction, Trade, Valuation) in a single
+  # Redis MGET instead of one GET per row.
   def preload_transaction_row_fragments(entries, view_ctx:, is_filtered: false, in_split_group: false)
     return unless controller.perform_caching
 
     @preloaded_transaction_row_fragments ||= {}
     pending = {}
     entries.each do |entry|
-      next unless entry.entryable_type == "Transaction"
+      case entry.entryable_type
+      when "Transaction"
+        transaction = entry.entryable
+        next if transaction.transfer&.pending?
 
-      transaction = entry.entryable
-      next if transaction.transfer&.pending?
+        raw_key = transaction_row_cache_key(entry, view_ctx: view_ctx, in_split_group: in_split_group, is_filtered: is_filtered)
+        lookup_key = [ entry.id, view_ctx, in_split_group, is_filtered ]
+      when "Trade"
+        raw_key = trade_row_cache_key(entry, view_ctx: view_ctx, is_filtered: is_filtered)
+        lookup_key = [ :trade, entry.id, view_ctx, is_filtered ]
+      when "Valuation"
+        raw_key = valuation_row_cache_key(entry)
+        lookup_key = [ :valuation, entry.id ]
+      else
+        next
+      end
 
-      raw_key = transaction_row_cache_key(entry, view_ctx: view_ctx, in_split_group: in_split_group, is_filtered: is_filtered)
       expanded = controller.combined_fragment_cache_key(raw_key)
-      pending[[ entry.id, view_ctx, in_split_group, is_filtered ]] = ActiveSupport::Cache.expand_cache_key(expanded)
+      pending[lookup_key] = ActiveSupport::Cache.expand_cache_key(expanded)
     end
     return if pending.empty?
 
@@ -248,6 +283,50 @@ module TransactionsHelper
 
   def transaction_row_cached_fragment(entry, view_ctx:, in_split_group:, is_filtered: false)
     @preloaded_transaction_row_fragments&.[]([ entry.id, view_ctx, in_split_group, is_filtered ])
+  end
+
+  def trade_row_cache_key(entry, view_ctx:, is_filtered: false)
+    trade = entry.entryable
+    [
+      "trade_row",
+      TRADE_ROW_SOURCES_DIGEST,
+      ENV["BUILD_COMMIT_SHA"].presence || (@app_version ||= Sure.version.to_s),
+      I18n.locale,
+      Current.family&.currency,
+      Current.family&.locale,
+      view_ctx,
+      is_filtered,
+      entry.scheduled?,
+      (@brand_fetch_logo_size ||= Setting.brand_fetch_logo_size),
+      (defined?(@brand_fetch_client_id_digest) ? @brand_fetch_client_id_digest : (@brand_fetch_client_id_digest = Setting.brand_fetch_client_id.presence&.then { |id| Digest::SHA256.hexdigest(id) })),
+      entry.cache_key_with_version,
+      trade.cache_key_with_version,
+      trade.security&.cache_key_with_version
+    ]
+  end
+
+  def trade_row_cached_fragment(entry, view_ctx:, is_filtered: false)
+    @preloaded_transaction_row_fragments&.[]([ :trade, entry.id, view_ctx, is_filtered ])
+  end
+
+  def valuation_row_cache_key(entry)
+    valuation = entry.entryable
+    [
+      "valuation_row",
+      VALUATION_ROW_SOURCES_DIGEST,
+      ENV["BUILD_COMMIT_SHA"].presence || (@app_version ||= Sure.version.to_s),
+      I18n.locale,
+      Current.family&.currency,
+      Current.family&.locale,
+      entry.account.accountable_type,
+      linked_account?(entry.account),
+      entry.cache_key_with_version,
+      valuation.cache_key_with_version
+    ]
+  end
+
+  def valuation_row_cached_fragment(entry)
+    @preloaded_transaction_row_fragments&.[]([ :valuation, entry.id ])
   end
 
   def compact_transaction_row_cache_key(entry, view_ctx:, in_split_group:, is_filtered: false, running_balance: nil, hide_balance: false, flat: false, density: :comfortable)
@@ -264,30 +343,83 @@ module TransactionsHelper
     ]
   end
 
+  def compact_trade_row_cache_key(entry, view_ctx:, in_split_group: false, is_filtered: false, running_balance: nil, hide_balance: false, flat: false)
+    [
+      "compact_trade_row",
+      Current.user&.transactions_show_notes?,
+      Current.family&.date_format,
+      in_split_group,
+      running_balance&.amount,
+      running_balance&.currency&.iso_code,
+      hide_balance,
+      flat,
+      [ entry.account.id, entry.account.name ],
+      *trade_row_cache_key(entry, view_ctx: view_ctx, is_filtered: is_filtered)
+    ]
+  end
+
+  def compact_valuation_row_cache_key(entry, running_balance: nil, hide_balance: false, flat: false)
+    [
+      "compact_valuation_row",
+      Current.user&.transactions_show_notes?,
+      Current.family&.date_format,
+      running_balance&.amount,
+      running_balance&.currency&.iso_code,
+      hide_balance,
+      flat,
+      *valuation_row_cache_key(entry)
+    ]
+  end
+
   def preload_compact_transaction_row_fragments(entries, view_ctx:, is_filtered: false, in_split_group: false, running_balances: {}, hide_balance: false, flat: false, density: :comfortable)
     return unless controller.perform_caching
 
     @preloaded_compact_transaction_row_fragments ||= {}
     pending = {}
     entries.each do |entry|
-      next unless entry.entryable_type == "Transaction"
-
-      transaction = entry.entryable
-      next if transaction.transfer&.pending?
-
       running_balance = running_balances[entry.id]
-      raw_key = compact_transaction_row_cache_key(
-        entry,
-        view_ctx: view_ctx,
-        in_split_group: in_split_group,
-        is_filtered: is_filtered,
-        running_balance: running_balance,
-        hide_balance: hide_balance,
-        flat: flat,
-        density: density
-      )
+
+      case entry.entryable_type
+      when "Transaction"
+        transaction = entry.entryable
+        next if transaction.transfer&.pending?
+
+        raw_key = compact_transaction_row_cache_key(
+          entry,
+          view_ctx: view_ctx,
+          in_split_group: in_split_group,
+          is_filtered: is_filtered,
+          running_balance: running_balance,
+          hide_balance: hide_balance,
+          flat: flat,
+          density: density
+        )
+        lookup_key = [ entry.id, view_ctx, in_split_group, is_filtered, flat, density ]
+      when "Trade"
+        raw_key = compact_trade_row_cache_key(
+          entry,
+          view_ctx: view_ctx,
+          in_split_group: in_split_group,
+          is_filtered: is_filtered,
+          running_balance: running_balance,
+          hide_balance: hide_balance,
+          flat: flat
+        )
+        lookup_key = [ :trade, entry.id, view_ctx, in_split_group, is_filtered, flat, hide_balance ]
+      when "Valuation"
+        raw_key = compact_valuation_row_cache_key(
+          entry,
+          running_balance: running_balance,
+          hide_balance: hide_balance,
+          flat: flat
+        )
+        lookup_key = [ :valuation, entry.id, flat, hide_balance ]
+      else
+        next
+      end
+
       expanded = controller.combined_fragment_cache_key(raw_key)
-      pending[[ entry.id, view_ctx, in_split_group, is_filtered, flat, density ]] = ActiveSupport::Cache.expand_cache_key(expanded)
+      pending[lookup_key] = ActiveSupport::Cache.expand_cache_key(expanded)
     end
     return if pending.empty?
 
@@ -300,6 +432,14 @@ module TransactionsHelper
 
   def compact_transaction_row_cached_fragment(entry, view_ctx:, in_split_group:, is_filtered: false, flat: false, density: :comfortable)
     @preloaded_compact_transaction_row_fragments&.[]([ entry.id, view_ctx, in_split_group, is_filtered, flat, density ])
+  end
+
+  def compact_trade_row_cached_fragment(entry, view_ctx:, in_split_group: false, is_filtered: false, flat: false, hide_balance: false)
+    @preloaded_compact_transaction_row_fragments&.[]([ :trade, entry.id, view_ctx, in_split_group, is_filtered, flat, hide_balance ])
+  end
+
+  def compact_valuation_row_cached_fragment(entry, flat: false, hide_balance: false)
+    @preloaded_compact_transaction_row_fragments&.[]([ :valuation, entry.id, flat, hide_balance ])
   end
 
   # Name of the category an automatic assignment recorded — falls back to a
@@ -342,6 +482,15 @@ module TransactionsHelper
     @manual_account_cache ||= {}
     @manual_account_cache.fetch(account.id) do
       @manual_account_cache[account.id] = account.manual?
+    end
+  end
+
+  def linked_account?(account)
+    return false unless account
+
+    @linked_account_cache ||= {}
+    @linked_account_cache.fetch(account.id) do
+      @linked_account_cache[account.id] = account.linked?
     end
   end
 

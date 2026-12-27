@@ -114,4 +114,19 @@ class EquityGrantsControllerTest < ActionDispatch::IntegrationTest
       delete equity_grant_url(grant)
     end
   end
+
+  test "grants tab is lazy-loaded unless active and returns matching turbo frame" do
+    frame_id = ActionView::RecordIdentifier.dom_id(@account, :grants_tab)
+
+    get account_url(@account)
+    assert_response :success
+    assert_select "turbo-frame##{frame_id}[loading='lazy']", count: 1
+    assert_select "[data-testid='grants-tab']", count: 0
+
+    get account_url(@account, tab: "grants"), headers: { "Turbo-Frame" => frame_id }
+    assert_response :success
+    assert_select "turbo-frame##{frame_id}", count: 1
+    assert_select "[data-testid='grants-tab']", count: 1
+    assert_select "turbo-frame##{ActionView::RecordIdentifier.dom_id(@account, :container)}", count: 0
+  end
 end

@@ -1749,6 +1749,25 @@ class AccountsControllerTest < ActionDispatch::IntegrationTest
     assert_select "turbo-frame##{dom_id(@account, :container)}", count: 0
   end
 
+  test "balance_reconciliation renders matching turbo frame, empty state, and rejects invalid dates" do
+    balance = @account.balances.create!(date: Date.current - 2.days, balance: 500, currency: @account.currency)
+    frame_id = dom_id(@account, "reconciliation_#{balance.date}")
+
+    get balance_reconciliation_account_url(@account, date: balance.date.iso8601)
+    assert_response :success
+    assert_select "turbo-frame##{frame_id}", count: 1
+    assert_text I18n.t("UI.account.balance_reconciliation.labels.final_balance")
+
+    missing_date = Date.current - 90.days
+    get balance_reconciliation_account_url(@account, date: missing_date.iso8601)
+    assert_response :success
+    assert_select "turbo-frame##{dom_id(@account, "reconciliation_#{missing_date}")}", count: 1
+    assert_text I18n.t("UI.account.activity_date.no_balance_data")
+
+    get balance_reconciliation_account_url(@account, date: "not-a-date")
+    assert_response :bad_request
+  end
+
   test "statements tab lists statements by period" do
     statements = [ Date.new(2024, 2, 1), Date.new(2024, 4, 1), Date.new(2024, 3, 1) ].map do |month|
       statement = AccountStatement.create_from_upload!(

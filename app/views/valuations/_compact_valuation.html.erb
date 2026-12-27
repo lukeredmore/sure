@@ -1,4 +1,8 @@
 <%# locals: (entry:, running_balance: nil, hide_balance: false, flat: false) %>
+<% if (cached_row = compact_valuation_row_cached_fragment(entry, flat: flat, hide_balance: hide_balance)) %>
+  <%= cached_row %>
+<% else %>
+<% cache compact_valuation_row_cache_key(entry, running_balance: running_balance, hide_balance: hide_balance, flat: flat), expires_in: 12.hours, skip_digest: true do %>
 <% valuation = entry.entryable %>
 <% show_date = flat %>
 <% show_balance = flat && !hide_balance %>
@@ -45,4 +49,6 @@
       <% end %>
     <% end %>
   <% end %>
+<% end %>
+<% end %>
 <% end %>

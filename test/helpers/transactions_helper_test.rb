@@ -369,4 +369,85 @@ class TransactionsHelperTest < ActionView::TestCase
   ensure
     Current.reset
   end
+
+  test "preload_transaction_row_fragments batches Trade and Valuation classic rows and invalidates on updates" do
+    trade_entry = entries(:trade)
+    valuation_entry = entries(:valuation)
+    controller.stubs(:perform_caching).returns(true)
+    Current.session = Session.create!(user: users(:family_admin))
+
+    trade_raw_key = trade_row_cache_key(trade_entry, view_ctx: "account", is_filtered: false)
+    valuation_raw_key = valuation_row_cache_key(valuation_entry)
+    trade_cache_key = ActiveSupport::Cache.expand_cache_key(controller.combined_fragment_cache_key(trade_raw_key))
+    valuation_cache_key = ActiveSupport::Cache.expand_cache_key(controller.combined_fragment_cache_key(valuation_raw_key))
+
+    Rails.cache.expects(:read_multi).with(trade_cache_key, valuation_cache_key).returns(
+      trade_cache_key => "<div id='cached-trade'></div>",
+      valuation_cache_key => "<div id='cached-valuation'></div>"
+    )
+
+    preload_transaction_row_fragments([ trade_entry, valuation_entry ], view_ctx: "account", is_filtered: false)
+
+    cached_trade = trade_row_cached_fragment(trade_entry, view_ctx: "account", is_filtered: false)
+    cached_valuation = valuation_row_cached_fragment(valuation_entry)
+    assert_equal "<div id='cached-trade'></div>", cached_trade
+    assert_equal "<div id='cached-valuation'></div>", cached_valuation
+    assert cached_trade.html_safe?
+    assert cached_valuation.html_safe?
+
+    trade_entry.update!(name: "Updated Trade Name")
+    assert_not_equal trade_raw_key, trade_row_cache_key(trade_entry.reload, view_ctx: "account", is_filtered: false)
+
+    valuation_entry.update!(amount: valuation_entry.amount + 10)
+    assert_not_equal valuation_raw_key, valuation_row_cache_key(valuation_entry.reload)
+  ensure
+    Current.reset
+  end
+
+  test "preload_compact_transaction_row_fragments batches Trade and Valuation compact rows" do
+    trade_entry = entries(:trade)
+    valuation_entry = entries(:valuation)
+    controller.stubs(:perform_caching).returns(true)
+    Current.session = Session.create!(user: users(:family_admin))
+
+    balance = Money.new(250, "USD")
+    trade_raw_key = compact_trade_row_cache_key(
+      trade_entry,
+      view_ctx: "account",
+      in_split_group: false,
+      is_filtered: false,
+      running_balance: balance,
+      hide_balance: false,
+      flat: true
+    )
+    valuation_raw_key = compact_valuation_row_cache_key(
+      valuation_entry,
+      running_balance: balance,
+      hide_balance: false,
+      flat: true
+    )
+    trade_cache_key = ActiveSupport::Cache.expand_cache_key(controller.combined_fragment_cache_key(trade_raw_key))
+    valuation_cache_key = ActiveSupport::Cache.expand_cache_key(controller.combined_fragment_cache_key(valuation_raw_key))
+
+    Rails.cache.expects(:read_multi).with(trade_cache_key, valuation_cache_key).returns(
+      trade_cache_key => "<div id='cached-compact-trade'></div>",
+      valuation_cache_key => "<div id='cached-compact-valuation'></div>"
+    )
+
+    preload_compact_transaction_row_fragments(
+      [ trade_entry, valuation_entry ],
+      view_ctx: "account",
+      is_filtered: false,
+      running_balances: { trade_entry.id => balance, valuation_entry.id => balance },
+      hide_balance: false,
+      flat: true
+    )
+
+    assert_equal "<div id='cached-compact-trade'></div>", compact_trade_row_cached_fragment(trade_entry, view_ctx: "account", in_split_group: false, is_filtered: false, flat: true, hide_balance: false)
+    assert_equal "<div id='cached-compact-valuation'></div>", compact_valuation_row_cached_fragment(valuation_entry, flat: true, hide_balance: false)
+    assert_not_equal trade_raw_key, compact_trade_row_cache_key(trade_entry, view_ctx: "account", in_split_group: false, is_filtered: false, running_balance: Money.new(300, "USD"), hide_balance: false, flat: true)
+    assert_not_equal valuation_raw_key, compact_valuation_row_cache_key(valuation_entry, running_balance: Money.new(300, "USD"), hide_balance: false, flat: true)
+  ensure
+    Current.reset
+  end
 end

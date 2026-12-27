@@ -33,7 +33,11 @@
 
     <div class="p-4">
       <% if balance %>
-        <%= render UI::Account::BalanceReconciliation.new(balance: balance, account: account) %>
+        <%= turbo_frame_tag dom_id(account, "reconciliation_#{date}"),
+                            src: helpers.balance_reconciliation_account_path(account, date: date.iso8601),
+                            loading: :lazy do %>
+          <%= render "entries/loading" %>
+        <% end %>
       <% else %>
         <p class="text-sm text-secondary"><%= t("UI.account.activity_date.no_balance_data") %></p>
       <% end %>

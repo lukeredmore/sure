@@ -3130,6 +3130,19 @@ class AccountsControllerTest < ActionDispatch::IntegrationTest
     assert_select "p", text: I18n.t("UI.account.chart.title.total_gains")
   end
 
+  test "chart-only turbo frame request renders chart without activity feed" do
+    account = accounts(:investment)
+
+    [ dom_id(account, :chart), dom_id(account, :chart_details) ].each do |frame_id|
+      get account_url(account, chart_view: "gains"), headers: { "Turbo-Frame" => frame_id }
+
+      assert_response :success
+      assert_select "turbo-frame##{dom_id(account, :chart)}"
+      assert_select "turbo-frame##{dom_id(account, :chart_details)}"
+      assert_select "turbo-frame##{dom_id(account, :entries)}", count: 0
+    end
+  end
+
   # The chart and the Schedule tab's forecast card read one projection. The
   # chart used to build one and the Schedule partial a second, for the same
   # date, on every render of a loan's page.

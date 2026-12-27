@@ -62,9 +62,12 @@ export default class extends Controller {
   _yAxisMinRelSpan = 0.015;  // smallest movement allowed to fill the chart,
                              // as a fraction of the average balance
 
+  _skipNextTurboLoad = false;
+
   connect() {
     this._install();
-    document.addEventListener("turbo:load", this._reinstall);
+    this._skipNextTurboLoad = true;
+    document.addEventListener("turbo:load", this._onTurboLoad);
     document.addEventListener("pointerdown", this._onDocumentPointerDown, true);
     this._settledResize = new SettledResize(this.element, this._reinstall);
     this._settledResize.start();
@@ -72,7 +75,8 @@ export default class extends Controller {
 
   disconnect() {
     this._teardown();
-    document.removeEventListener("turbo:load", this._reinstall);
+    this._skipNextTurboLoad = false;
+    document.removeEventListener("turbo:load", this._onTurboLoad);
     document.removeEventListener(
       "pointerdown",
       this._onDocumentPointerDown,
@@ -80,6 +84,14 @@ export default class extends Controller {
     );
     this._settledResize?.stop();
   }
+
+  _onTurboLoad = () => {
+    if (this._skipNextTurboLoad) {
+      this._skipNextTurboLoad = false;
+      return;
+    }
+    this._reinstall();
+  };
 
   _reinstall = () => {
     this._teardown();

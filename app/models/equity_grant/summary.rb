@@ -12,7 +12,7 @@ class EquityGrant::Summary
   def initialize(account, as_of: Date.current)
     @account = account
     @as_of = as_of
-    @grants = account.equity_grants.includes(:vests, security: :prices).ordered.to_a
+    @grants = account.equity_grants.includes(:vests, :security).ordered.to_a
   end
 
   def any? = grants.any?

@@ -1,4 +1,5 @@
-<div id="<%= dom_id(account, :chart) %>" class="bg-container shadow-border-xs rounded-xl space-y-2">
+<%= turbo_frame_tag dom_id(account, :chart), class: "block" do %>
+<div class="bg-container shadow-border-xs rounded-xl space-y-2">
   <div class="flex justify-between flex-col-reverse lg:flex-row gap-2 px-4 pt-4 mb-2">
     <div class="space-y-2 w-full">
       <div class="flex items-center gap-1">
@@ -27,7 +28,7 @@
 
     <div class="flex items-center gap-2">
       <% if account.supports_trades? %>
-        <%= form_with url: account_path(account), method: :get, data: { controller: "auto-submit-form" } do |form| %>
+        <%= form_with url: account_path(account), method: :get, data: { controller: "auto-submit-form", turbo_frame: dom_id(account, :chart), turbo_action: "advance" } do |form| %>
           <% chart_view_hidden_fields.each do |name, value| %>
             <%= hidden_field_tag name, value, id: nil %>
           <% end %>
@@ -43,6 +44,7 @@
       <%= render UI::PeriodPicker.new(
         selected: period_picker_selected,
         url: account_path(account),
+        frame: (dom_id(account, :chart) if chart_only_period_switch?),
         extra_params: period_picker_extra_params,
         custom_extra_params: period_picker_custom_extra_params,
         options: period_picker_options
@@ -153,3 +155,4 @@
     <% end %>
   <% end %>
 </div>
+<% end %>

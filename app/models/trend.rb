@@ -12,7 +12,7 @@ class Trend
     @previous = previous || 0
     @favorable_direction = (favorable_direction.presence_in(DIRECTIONS) || "up").inquiry
 
-    validate!
+    validate! if @current.blank?
   end
 
   def direction

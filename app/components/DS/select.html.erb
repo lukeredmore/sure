@@ -57,6 +57,8 @@
     <% end %>
     <div data-list-filter-target="list" data-select-target="content" class="flex flex-col gap-0.5 max-h-64 overflow-auto"
           role="listbox" tabindex="-1">
+      <% check_icon = helpers.icon("check") %>
+      <% child_icon = nil %>
       <% items.each do |item| %>
         <% is_selected = item[:value] == selected_value %>
         <% is_child = child?(item) %>
@@ -74,11 +76,11 @@
               data-filter-name="<%= item[:label] %>">
 
           <span class="check-icon <%= "hidden" unless is_selected %>">
-            <%= helpers.icon("check") %>
+            <%= check_icon %>
           </span>
 
           <% if is_child %>
-            <%= helpers.icon("corner-down-right", size: "sm") %>
+            <%= child_icon ||= helpers.icon("corner-down-right", size: "sm") %>
           <% end %>
 
           <% case variant %>

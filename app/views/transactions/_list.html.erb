@@ -52,7 +52,9 @@
       <% end %>
 
       <div class="space-y-6">
-        <%= entries_by_date(@transactions.map(&:entry), totals: true) do |entries| %>
+        <% page_entries = @transactions.map(&:entry) %>
+        <% preload_transaction_row_fragments(page_entries, view_ctx: "global", is_filtered: q.present?) %>
+        <%= entries_by_date(page_entries, totals: true) do |entries| %>
           <% if Current.user.show_split_grouped? %>
             <% group_split_entries(entries, @split_parents).each do |item| %>
               <% if item.is_a?(EntriesHelper::SplitGroup) %>

@@ -234,6 +234,7 @@
               </div>
             </div>
           <% else %>
+            <% helpers.preload_transaction_row_fragments(activity_dates.flat_map(&:entries), view_ctx: "account", is_filtered: filtered?) unless compact? %>
             <div class="space-y-4">
               <% activity_dates.each do |activity_date_data| %>
                 <%= render UI::Account::ActivityDate.new(

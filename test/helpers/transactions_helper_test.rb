@@ -304,4 +304,23 @@ class TransactionsHelperTest < ActionView::TestCase
   test "investment_activity_label_name falls back to the stored label when it has no translation" do
     assert_equal "Legacy Label", investment_activity_label_name("Legacy Label")
   end
+
+  test "preload_transaction_row_fragments reads cached row HTML in a single read_multi" do
+    entry = entries(:transaction)
+    controller.stubs(:perform_caching).returns(true)
+    Current.session = Session.create!(user: users(:family_admin))
+
+    raw_key = transaction_row_cache_key(entry, view_ctx: "global", in_split_group: false, is_filtered: false)
+    cache_key = ActiveSupport::Cache.expand_cache_key(controller.combined_fragment_cache_key(raw_key))
+
+    Rails.cache.expects(:read_multi).with(cache_key).returns(cache_key => "<div id='cached-row'></div>")
+
+    preload_transaction_row_fragments([ entry ], view_ctx: "global", is_filtered: false)
+    cached = transaction_row_cached_fragment(entry, view_ctx: "global", in_split_group: false, is_filtered: false)
+
+    assert_equal "<div id='cached-row'></div>", cached
+    assert cached.html_safe?
+  ensure
+    Current.reset
+  end
 end

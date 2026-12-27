@@ -76,7 +76,7 @@ class Money
     @currency = obj.is_a?(Money) ? obj.currency : Money::Currency.new(currency)
     @store = store
 
-    validate!
+    validate! unless @source.is_a?(Money) || @source.is_a?(Numeric) || @source.is_a?(BigDecimal)
   end
 
   # Exchange money to another currency

@@ -95,4 +95,12 @@ class ReleaseHighlightsTest < ActiveSupport::TestCase
     assert ReleaseHighlights.eligible?(Calver.new("0.7.5-alpha.7"))
     assert ReleaseHighlights.eligible?(Calver.new("0.7.4"))
   end
+
+  test "fork builds are excluded from release highlights" do
+    fork_version = Calver.new("2026.12.27-fork-db334b5")
+    refute ReleaseHighlights.eligible?(fork_version)
+
+    Sure.stubs(:version).returns(fork_version)
+    assert_nil ReleaseHighlights.pending_tag_for(@user)
+  end
 end

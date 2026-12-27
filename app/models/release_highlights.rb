@@ -11,7 +11,7 @@ module ReleaseHighlights
     # predicate to stable-only (`!version.prerelease?`); nothing else needs
     # to change.
     def eligible?(version)
-      true
+      !version.to_s.include?("-fork-")
     end
 
     # Tag of the deployed release the user has not seen yet, or nil when the

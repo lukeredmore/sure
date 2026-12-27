@@ -90,7 +90,7 @@ module AccountsHelper
     Digest::SHA256.hexdigest([
       family.build_cache_key("sidebar_frame_v1", invalidate_on_data_updates: true),
       Current.user&.id,
-      Current.user&.updated_at&.to_i,
+      Current.user&.updated_at&.iso8601(6),
       Current.account_share_version,
       @account_group_tab,
       I18n.locale

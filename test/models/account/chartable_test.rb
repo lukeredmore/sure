@@ -15,7 +15,13 @@ class Account::ChartableTest < ActiveSupport::TestCase
   test "generates series and memoizes" do
     account = accounts(:depository)
 
-    test_series = mock
+    test_series = Series.new(
+      start_date: Period.last_30_days.start_date,
+      end_date: Period.last_30_days.end_date,
+      interval: "1 day",
+      values: [],
+      favorable_direction: account.favorable_direction
+    )
     builder1 = mock
     builder2 = mock
 
@@ -838,17 +844,18 @@ class Account::ChartableTest < ActiveSupport::TestCase
     Balance::ChartSeriesBuilder.any_instance.unstub(:balance_series)
 
     # Updating a balance invalidates the cached balance series
-    account.balances.find_by!(date: day_one).update!(end_balance: 1_500)
+    account.balances.find_by!(date: day_one).update!(net_market_flows: 500, balance: 1_500)
     updated_balance = Account.find(account.id).balance_series(period: period, interval: "1 day")
     assert_equal 1_500, updated_balance.values.last.value.amount
 
-    # Net contributions + incomplete share one cached payload and invalidate on entry creation
+    # Net contributions and incomplete? cache independently and invalidate on entry creation
     first_nc = Account.find(account.id).balance_series(period: period, view: :net_contributions, interval: "1 day")
     refute Account.find(account.id).net_contributions_incomplete?(period: period, interval: "1 day")
 
     Portfolio::DailyReturns.any_instance.expects(:rows).never
     cached_nc = Account.find(account.id).balance_series(period: period, view: :net_contributions, interval: "1 day")
     assert_equal first_nc.values.map { |v| v.value.amount }, cached_nc.values.map { |v| v.value.amount }
+    refute Account.find(account.id).net_contributions_incomplete?(period: period, interval: "1 day")
     Portfolio::DailyReturns.any_instance.unstub(:rows)
 
     deposit account: account, date: day_one, amount: 100, currency: "EUR"

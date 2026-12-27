@@ -20,7 +20,7 @@ module Account::Chartable
     view_sym = view.to_sym
     raise ArgumentError, "Invalid view type" unless [ :balance, :cash_balance, :holdings_balance, :gains, :net_contributions ].include?(view_sym)
     if view_sym == :net_contributions
-      return net_contributions_payload(period: period, interval: interval, value_series: value_series)[:series] if supports_trades?
+      return cached_net_contributions_series(period: period, interval: interval, value_series: value_series) if supports_trades?
 
       view_sym = :balance
     end
@@ -43,7 +43,16 @@ module Account::Chartable
   def net_contributions_incomplete?(period: Period.last_30_days, interval: nil, value_dates: nil)
     return false unless supports_trades?
 
-    net_contributions_payload(period: period, interval: interval, value_dates: value_dates)[:incomplete]
+    value_dates ||= balance_series(period: period, view: :balance, interval: interval).values.map(&:date)
+    compute = -> {
+      chart_series_builder(period: period, interval: interval)
+        .net_contributions_incomplete?(anchor_date: net_contributions_anchor_date, dates: value_dates)
+    }
+    return compute.call unless persisted?
+
+    dates_digest = net_contributions_dates_digest(value_dates)
+    key = chart_series_cache_key(period: period, view: :net_contributions_incomplete, interval: interval, extra: dates_digest)
+    Rails.cache.fetch(key, expires_in: 12.hours) { compute.call }
   end
 
   # False when the Total value line over `value_dates` kept points from
@@ -204,26 +213,19 @@ module Account::Chartable
       Balance::LinkedInvestmentSeriesNormalizer.new(account: self, series: series, view: view).normalize
     end
 
-    def net_contributions_payload(period:, interval:, value_series: nil, value_dates: nil)
-      if value_dates.nil?
-        value_series ||= balance_series(period: period, view: :balance, interval: interval)
-        value_dates = value_series.values.map(&:date)
-      end
+    def cached_net_contributions_series(period:, interval:, value_series: nil)
+      value_series ||= balance_series(period: period, view: :balance, interval: interval)
+      return net_contributions_series(period: period, interval: interval, value_series: value_series) unless persisted?
 
-      compute = -> {
-        value_series ||= balance_series(period: period, view: :balance, interval: interval)
-        builder = chart_series_builder(period: period, interval: interval)
-        {
-          series: net_contributions_series(period: period, interval: interval, value_series: value_series),
-          incomplete: builder.net_contributions_incomplete?(anchor_date: net_contributions_anchor_date, dates: value_dates)
-        }
-      }
-
-      return compute.call unless persisted?
-
-      dates_digest = Digest::SHA256.hexdigest(value_dates.map(&:iso8601).join(","))
+      dates_digest = net_contributions_dates_digest(value_series.values.map(&:date))
       key = chart_series_cache_key(period: period, view: :net_contributions, interval: interval, extra: dates_digest)
-      Rails.cache.fetch(key, expires_in: 12.hours) { compute.call }
+      Rails.cache.fetch(key, expires_in: 12.hours) do
+        net_contributions_series(period: period, interval: interval, value_series: value_series)
+      end
+    end
+
+    def net_contributions_dates_digest(value_dates)
+      Digest::SHA256.hexdigest(value_dates.map(&:iso8601).join(","))
     end
 
     def chart_series_cache_key(period:, view:, interval:, extra: nil)
@@ -248,7 +250,7 @@ module Account::Chartable
         extra
       ]
 
-      if balance_type == :investment || supports_trades? || view.in?(%i[gains net_contributions])
+      if balance_type == :investment || supports_trades? || view.in?(%i[gains net_contributions net_contributions_incomplete])
         holdings_version = holdings
           .pick(Arel.sql("COUNT(*), COUNT(account_provider_id), MAX(holdings.updated_at)"))
           .map { |v| v&.to_f }
@@ -260,7 +262,7 @@ module Account::Chartable
         )
       end
 
-      if view == :net_contributions
+      if view.in?(%i[net_contributions net_contributions_incomplete])
         leg_ids = entries.where(entryable_type: "Transaction").select(:entryable_id)
         transfers_version = self.class.rows_version(
           Transfer.where(inflow_transaction_id: leg_ids).or(Transfer.where(outflow_transaction_id: leg_ids))

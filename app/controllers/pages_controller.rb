@@ -602,11 +602,11 @@ class PagesController < ApplicationController
     # beyond income is an "over" slice on the inflows ring. Either way both
     # rings close and the gap between them is the difference.
     #
-    # Like money_flow, the widget has its own month (capped at today while in
-    # progress) and account filter, independent of the dashboard period.
-    # nil account_ids means every eligible account.
+    # Uses the family's budget period (Budget.period_for) and account filter,
+    # independent of the dashboard period. nil account_ids means every eligible account.
     def build_cashflow_donut_data(month, account_ids, eligible_accounts)
-      period = Period.custom(start_date: month, end_date: [ month.end_of_month, Date.current ].min)
+      start_date, end_date = Budget.period_for(month, family: Current.family)
+      period = Period.custom(start_date: start_date, end_date: end_date)
       statement = account_ids ? Current.family.income_statement(accounts: eligible_accounts.where(id: account_ids)) : dashboard_income_statement
       net_totals = statement.net_category_totals(period: period)
 
@@ -635,21 +635,44 @@ class PagesController < ApplicationController
         total_expense: total_expense.to_f.round(2),
         net: net.to_f.round(2),
         currency: net_totals.currency,
-        month: month,
+        month: start_date,
         period: period,
+        period_label: cashflow_period_label(period),
+        period_options: cashflow_period_options,
         account_ids: account_ids
       }
     end
 
-    # A widget's own month param, clamped to the current month: a future
-    # month would end before it starts once capped at Date.current, which
-    # Period.custom rejects.
+    # A widget's own budget period param, snapped to the family's budget period
+    # start and clamped to the current budget period so future dates can't be picked.
     def dashboard_month_param(key)
-      current_month = Date.current.beginning_of_month
-      month = Date.strptime(params[key], "%Y-%m-%d").beginning_of_month
-      month > current_month ? current_month : month
+      current_start, = Budget.period_for(Date.current, family: Current.family)
+      selected_start, = Budget.period_for(Date.strptime(params[key], "%Y-%m-%d"), family: Current.family)
+      selected_start > current_start ? current_start : selected_start
     rescue ArgumentError, TypeError
-      current_month
+      current_start
+    end
+
+    def cashflow_period_label(period)
+      if Current.family.uses_custom_month_start?
+        period.label_range
+      else
+        I18n.l(period.start_date, format: :month_year).capitalize
+      end
+    end
+
+    def cashflow_period_options
+      current_start, = Budget.period_for(Date.current, family: Current.family)
+      anchor = Date.new(current_start.year, current_start.month, 1)
+
+      (0..11).map do |i|
+        target = anchor << i
+        start_date = Current.family.month_start_date_for_month(target.year, target.month)
+        period_start, period_end = Budget.period_for(start_date, family: Current.family)
+        period = Period.custom(start_date: period_start, end_date: period_end)
+
+        { date: period_start, label: cashflow_period_label(period) }
+      end
     end
 
     # nil means all of the widget's eligible accounts (its unfiltered state)

@@ -32,18 +32,17 @@
 
       <%= render DS::Menu.new(variant: :button, placement: "bottom-end", max_height: "18rem") do |menu| %>
         <% menu.with_button(type: "button", class: pill_button_class, aria: { label: t(".month_picker_aria_label") }) do %>
-          <span class="capitalize"><%= I18n.l(cashflow_data[:month], format: :month_year) %></span>
+          <span><%= cashflow_data[:period_label] %></span>
           <%= icon("chevron-down", size: "sm") %>
         <% end %>
 
-        <% (0..11).each do |i| %>
-          <% month = Date.current.beginning_of_month - i.months %>
+        <% cashflow_data[:period_options].each do |option| %>
           <% menu.with_item(
                variant: :link,
-               text: I18n.l(month, format: :month_year).capitalize,
-               href: root_path(other_view_params.merge(cashflow_month: month.iso8601, cashflow_account_ids: cashflow_data[:account_ids]).compact),
+               text: option[:label],
+               href: root_path(other_view_params.merge(cashflow_month: option[:date].iso8601, cashflow_account_ids: cashflow_data[:account_ids]).compact),
                frame: "dashboard_sections",
-               selected: month == cashflow_data[:month],
+               selected: option[:date] == cashflow_data[:month],
                data: { turbo_action: "advance" }
              ) %>
         <% end %>

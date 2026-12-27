@@ -781,6 +781,21 @@ class UI::Account::ChartTest < ViewComponent::TestCase
     end
   end
 
+  test "period picker targets the chart frame on a preset period and the account container after a dragged range" do
+    account = accounts(:depository)
+
+    render_inline(UI::Account::Chart.new(account: account, period: Period.last_30_days, activity_filters: {}))
+    page.all("a[role='menuitemradio']").each do |link|
+      assert_equal dom_id(account, :chart), link["data-turbo-frame"]
+    end
+
+    dragged = Period.custom(start_date: Date.new(2026, 1, 5), end_date: Date.new(2026, 2, 10))
+    render_inline(UI::Account::Chart.new(account: account, period: dragged, activity_filters: { "start_date" => "2026-01-05", "end_date" => "2026-02-10" }))
+    page.all("a[role='menuitemradio']").each do |link|
+      assert_equal dom_id(account, :container), link["data-turbo-frame"]
+    end
+  end
+
   private
     # A card chart whose balance series plots `amounts`, one a day up to today.
     def card_chart_plotting(account, *amounts)

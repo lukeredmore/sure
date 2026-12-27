@@ -323,4 +323,50 @@ class TransactionsHelperTest < ActionView::TestCase
   ensure
     Current.reset
   end
+
+  test "preload_compact_transaction_row_fragments reads cached compact row HTML in a single read_multi" do
+    entry = entries(:transaction)
+    controller.stubs(:perform_caching).returns(true)
+    Current.session = Session.create!(user: users(:family_admin))
+
+    balance = Money.new(125, "USD")
+    raw_key = compact_transaction_row_cache_key(
+      entry,
+      view_ctx: "account",
+      in_split_group: false,
+      is_filtered: false,
+      running_balance: balance,
+      hide_balance: false,
+      flat: true,
+      density: :compact
+    )
+    cache_key = ActiveSupport::Cache.expand_cache_key(controller.combined_fragment_cache_key(raw_key))
+
+    Rails.cache.expects(:read_multi).with(cache_key).returns(cache_key => "<div id='cached-compact-row'></div>")
+
+    preload_compact_transaction_row_fragments(
+      [ entry ],
+      view_ctx: "account",
+      is_filtered: false,
+      running_balances: { entry.id => balance },
+      hide_balance: false,
+      flat: true,
+      density: :compact
+    )
+    cached = compact_transaction_row_cached_fragment(
+      entry,
+      view_ctx: "account",
+      in_split_group: false,
+      is_filtered: false,
+      flat: true,
+      density: :compact
+    )
+
+    assert_equal "<div id='cached-compact-row'></div>", cached
+    assert cached.html_safe?
+    assert_not_equal raw_key, compact_transaction_row_cache_key(entry, view_ctx: "account", in_split_group: false, is_filtered: false, running_balance: Money.new(200, "USD"), hide_balance: false, flat: true, density: :compact)
+    assert_not_equal raw_key, compact_transaction_row_cache_key(entry, view_ctx: "account", in_split_group: false, is_filtered: false, running_balance: balance, hide_balance: false, flat: true, density: :comfortable)
+  ensure
+    Current.reset
+  end
 end

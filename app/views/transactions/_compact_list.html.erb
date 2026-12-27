@@ -65,6 +65,7 @@
         <div class="bg-container-inset rounded-xl p-1">
           <div class="bg-container shadow-border-xs rounded-lg">
             <% entries = dedupe_transfer_entries(@transactions.map(&:entry).compact) %>
+            <% preload_compact_transaction_row_fragments(entries, view_ctx: "global", is_filtered: q.present?, flat: true, density: :compact) %>
             <% if Current.user.show_split_grouped? %>
               <% group_split_entries(entries, @split_parents).each do |item| %>
                 <% if item.is_a?(EntriesHelper::SplitGroup) %>
@@ -87,7 +88,9 @@
         </div>
       <% else %>
         <div class="space-y-3">
-          <%= entries_by_date(@transactions.map(&:entry), totals: true, compact: true) do |entries| %>
+          <% page_entries = @transactions.map(&:entry) %>
+          <% preload_compact_transaction_row_fragments(page_entries, view_ctx: "global", is_filtered: q.present?, density: :compact) %>
+          <%= entries_by_date(page_entries, totals: true, compact: true) do |entries| %>
             <% if Current.user.show_split_grouped? %>
               <% group_split_entries(entries, @split_parents).each do |item| %>
                 <% if item.is_a?(EntriesHelper::SplitGroup) %>

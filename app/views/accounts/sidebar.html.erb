@@ -1,0 +1,6 @@
+<%= turbo_frame_tag @sidebar_frame_id, target: "_top" do %>
+  <%= render "accounts/account_sidebar_tabs",
+      family: Current.family,
+      active_tab: @account_group_tab,
+      mobile: @mobile %>
+<% end %>

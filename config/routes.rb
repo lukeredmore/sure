@@ -776,6 +776,7 @@ Rails.application.routes.draw do
 
     collection do
       post :sync_all
+      get :sidebar
       get :logo_options, action: :new_logo_options
       patch :reorder
     end

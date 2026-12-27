@@ -134,9 +134,21 @@ class UI::AccountPage < ApplicationComponent
              account: account, projection: loan_projection, extra_projection: @loan_extra_projection,
              extra_repayment: extra_repayment
     when :grants
-      render "equity_grants/tab", account: account
+      render_grants_tab
     when :statements
       render_statement_tab
+    end
+  end
+
+  def grants_tab_frame_id
+    dom_id(account, :grants_tab)
+  end
+
+  def render_grants_tab
+    return render "equity_grants/tab_frame", account: account if active_tab == :grants
+
+    turbo_frame_tag grants_tab_frame_id, src: helpers.account_path(account, tab: "grants"), loading: :lazy do
+      render "entries/loading"
     end
   end
 

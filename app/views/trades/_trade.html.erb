@@ -1,4 +1,8 @@
 <%# locals: (entry:, balance_trend: nil, view_ctx: "global", is_filtered: false, **) %>
+<% if (cached_row = trade_row_cached_fragment(entry, view_ctx: view_ctx, is_filtered: is_filtered)) %>
+  <%= cached_row %>
+<% else %>
+<% cache trade_row_cache_key(entry, view_ctx: view_ctx, is_filtered: is_filtered), expires_in: 12.hours, skip_digest: true do %>
 <% trade = entry.entryable %>
 <% trade_logo_url = trade.security&.display_logo_url %>
 <% drawer_params = { view_ctx: view_ctx, is_filtered: is_filtered } %>
@@ -83,4 +87,6 @@
       </div>
     </div>
   <% end %>
+<% end %>
+<% end %>
 <% end %>

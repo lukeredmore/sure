@@ -1,5 +1,9 @@
 <%# locals: (entry:, **) %>
 
+<% if (cached_row = valuation_row_cached_fragment(entry)) %>
+  <%= cached_row %>
+<% else %>
+<% cache valuation_row_cache_key(entry), expires_in: 12.hours, skip_digest: true do %>
 <% valuation = entry.entryable %>
 
 <% color = valuation.opening_anchor? ? "#D444F1" : "var(--color-gray)" %>
@@ -32,4 +36,6 @@
       </div>
     </div>
   <% end %>
+<% end %>
+<% end %>
 <% end %>

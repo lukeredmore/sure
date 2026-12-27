@@ -1,0 +1,5 @@
+<%# locals: (account:) %>
+
+<%= turbo_frame_tag dom_id(account, :grants_tab) do %>
+  <%= render "equity_grants/tab", account: account %>
+<% end %>

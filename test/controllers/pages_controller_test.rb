@@ -537,6 +537,58 @@ class PagesControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ account.id ], link["cashflow_account_ids"]
   end
 
+  test "cash flow rings match custom month_start_day budget periods and clamp future dates" do
+    @family.update!(month_start_day: 15)
+    account = @family.accounts.create!(name: "Rings Budget Checking", currency: @family.currency, balance: 0, accountable: Depository.new)
+
+    travel_to Date.new(2026, 12, 10) do
+      create_transaction(account: account, name: "Prior budget", amount: 111, date: Date.new(2026, 11, 14), category: categories(:food_and_drink))
+      create_transaction(account: account, name: "Early budget income", amount: -2_000, date: Date.new(2026, 11, 20), category: categories(:income))
+      create_transaction(account: account, name: "December budget expense", amount: 300, date: Date.new(2026, 12, 5), category: categories(:food_and_drink))
+
+      get root_path, params: { cashflow_account_ids: [ account.id ] }
+      assert_response :ok
+
+      assert_select "#cashflow-donut-section p", text: "November 15, 2026 to December 14, 2026"
+      assert_select "#cashflow-donut-section button[aria-label='#{I18n.t("pages.dashboard.cashflow_donut.month_picker_aria_label")}']", text: /Nov 15 – Dec 14/
+      assert_select "#cashflow-donut-section [data-donut-chart-start-date-value='2026-11-15'][data-donut-chart-end-date-value='2026-12-14']"
+      assert_select "#cashflow-donut-section a[href*='start_date%5D=2026-11-15'][href*='end_date%5D=2026-12-14']"
+
+      inflows, outflows = cashflow_donut_rings
+      assert_equal 2000.0, inflows.find { |s| s["id"] == "income_#{categories(:income).id}" }["amount"]
+      assert_equal 300.0, outflows.find { |s| s["id"] == "expense_#{categories(:food_and_drink).id}" }["amount"]
+
+      get root_path, params: { cashflow_month: "2026-10-15", cashflow_account_ids: [ account.id ] }
+      assert_response :ok
+      assert_select "#cashflow-donut-section p", text: "October 15, 2026 to November 14, 2026"
+      _, prior_outflows = cashflow_donut_rings
+      assert_equal 111.0, prior_outflows.find { |s| s["id"] == "expense_#{categories(:food_and_drink).id}" }["amount"]
+
+      get root_path, params: { cashflow_month: "2027-02-01", cashflow_account_ids: [ account.id ] }
+      assert_response :ok
+      assert_select "#cashflow-donut-section p", text: "November 15, 2026 to December 14, 2026"
+    end
+  end
+
+  test "cash flow rings match last business day budget periods" do
+    @family.update!(month_start_day: Family::LAST_BUSINESS_DAY)
+    account = @family.accounts.create!(name: "Rings LBD Checking", currency: @family.currency, balance: 0, accountable: Depository.new)
+
+    travel_to Date.new(2026, 12, 27) do
+      create_transaction(account: account, name: "Paycheck", amount: -3_000, date: Date.new(2026, 11, 30), category: categories(:income))
+
+      get root_path, params: { cashflow_account_ids: [ account.id ] }
+      assert_response :ok
+
+      assert_select "#cashflow-donut-section p", text: "November 30, 2026 to December 30, 2026"
+      assert_select "#cashflow-donut-section a[href*='cashflow_month=2026-10-30']"
+      assert_select "#cashflow-donut-section a[href*='cashflow_month=2025-12-31']"
+
+      inflows, = cashflow_donut_rings
+      assert_equal 3000.0, inflows.find { |s| s["id"] == "income_#{categories(:income).id}" }["amount"]
+    end
+  end
+
   def cashflow_donut_rings
     chart = css_select("#cashflow-donut-section [data-controller='donut-chart']").first
     JSON.parse(chart["data-donut-chart-rings-value"])

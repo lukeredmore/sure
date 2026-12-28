@@ -7,7 +7,12 @@ export default class extends Controller {
   #boundOnMessage = null;
 
   connect() {
-    if (!("serviceWorker" in navigator)) return;
+    if (
+      !("serviceWorker" in navigator) ||
+      document.querySelector('meta[name="swr-cache"]')?.content === "disabled"
+    ) {
+      return;
+    }
     this.#boundOnMessage = (event) => this.#onMessage(event);
     navigator.serviceWorker.addEventListener("message", this.#boundOnMessage);
   }

@@ -194,7 +194,14 @@ class PagesController < ApplicationController
     end
 
     def swr_cacheable_dashboard_request?
-      Current.session&.persisted? && request.get? && request.format.html? && !turbo_frame_request? && !@customizing_dashboard && flash.empty? && !Current.true_user&.super_admin?
+      !Rails.cache.is_a?(ActiveSupport::Cache::NullStore) &&
+        Current.session&.persisted? &&
+        request.get? &&
+        request.format.html? &&
+        !turbo_frame_request? &&
+        !@customizing_dashboard &&
+        flash.empty? &&
+        !Current.true_user&.super_admin?
     end
 
     def dashboard_page_cache_key

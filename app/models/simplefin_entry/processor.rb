@@ -4,10 +4,11 @@ class SimplefinEntry::Processor
   include CurrencyNormalizable
   # simplefin_transaction is the raw hash fetched from SimpleFin API and converted to JSONB
   # @param import_adapter [Account::ProviderImportAdapter, nil] Optional shared adapter for accumulating skipped entries
-  def initialize(simplefin_transaction, simplefin_account:, import_adapter: nil)
+  def initialize(simplefin_transaction, simplefin_account:, import_adapter: nil, investment_classifier: nil)
     @simplefin_transaction = simplefin_transaction
     @simplefin_account = simplefin_account
     @shared_import_adapter = import_adapter
+    @investment_classifier = investment_classifier
   end
 
   # Pending detection: explicit flag OR inferred from posted=0 (epoch) + transacted_at.
@@ -33,6 +34,8 @@ class SimplefinEntry::Processor
     # be (re)created here on every sync - including ones the user manually deleted.
     return if pending? && !pending_enabled?
 
+    classification = investment_classification
+
     import_adapter.import_transaction(
       external_id: external_id,
       amount: amount,
@@ -42,7 +45,9 @@ class SimplefinEntry::Processor
       source: "simplefin",
       merchant: merchant,
       notes: notes,
-      extra: extra_metadata
+      extra: extra_metadata,
+      kind: classification&.kind,
+      investment_activity_label: classification&.label
     )
   end
 
@@ -96,6 +101,22 @@ class SimplefinEntry::Processor
 
       return nil if sf.empty?
       { "simplefin" => sf }
+    end
+
+    def investment_classification
+      return nil unless account&.investment?
+
+      classifier = @investment_classifier ||= SimplefinAccount::Transactions::InvestmentActivityClassifier.new(
+        transactions: simplefin_account.raw_transactions_payload,
+        holdings: simplefin_account.raw_holdings_payload
+      )
+      classifier.classify(
+        amount: amount,
+        date: date,
+        payee: data[:payee],
+        description: data[:description],
+        memo: data[:memo]
+      )
     end
 
     def import_adapter

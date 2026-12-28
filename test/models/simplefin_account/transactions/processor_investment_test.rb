@@ -283,7 +283,7 @@ class SimplefinAccount::Transactions::ProcessorInvestmentTest < ActiveSupport::T
     assert_equal [], @simplefin_account.raw_transactions_payload
   end
 
-  test "classifies internal brokerage churn as funds_movement while keeping dividends, interest, and taxes standard" do
+  test "skips internal brokerage churn while keeping dividends, interest, and taxes" do
     @simplefin_account.update!(
       raw_transactions_payload: [
         { "id" => "TRN-sell", "posted" => "2026-11-16", "amount" => "7020.12", "payee" => "Amazon", "description" => "YOU SOLD VSP26111600000026001 AMAZON.COM INC (AMZN) (Cash)" },
@@ -302,21 +302,21 @@ class SimplefinAccount::Transactions::ProcessorInvestmentTest < ActiveSupport::T
 
     SimplefinAccount::Transactions::Processor.new(@simplefin_account).process
 
-    assert_entry_classification "simplefin_TRN-sell", "funds_movement", "Sell"
-    assert_entry_classification "simplefin_TRN-buy-cd", "funds_movement", "Buy"
-    assert_entry_classification "simplefin_TRN-sweep-in", "funds_movement", "Sweep In"
-    assert_entry_classification "simplefin_TRN-reinv-cash", "funds_movement", "Reinvestment"
-    assert_entry_classification "simplefin_TRN-vg-reinv", "funds_movement", "Reinvestment"
-    assert_entry_classification "simplefin_TRN-vg-buy", "funds_movement", "Buy"
-    assert_entry_classification "simplefin_TRN-rh-buy", "funds_movement", "Buy"
-    assert_entry_classification "simplefin_TRN-401k-zero", "funds_movement", "Transfer"
-
+    assert_equal 3, @account.entries.count
     assert_entry_classification "simplefin_TRN-interest", "standard", "Interest"
     assert_entry_classification "simplefin_TRN-tax", "standard", nil
     assert_entry_classification "simplefin_TRN-vg-div", "standard", nil
+
+    %w[
+      simplefin_TRN-sell simplefin_TRN-buy-cd simplefin_TRN-sweep-in
+      simplefin_TRN-reinv-cash simplefin_TRN-vg-reinv simplefin_TRN-vg-buy
+      simplefin_TRN-rh-buy simplefin_TRN-401k-zero
+    ].each do |external_id|
+      assert_nil @account.entries.find_by(external_id: external_id), "Expected #{external_id} to be skipped"
+    end
   end
 
-  test "does not reclassify non-investment depository accounts" do
+  test "does not skip non-investment depository accounts" do
     depository_account = accounts(:depository)
     depository_sfa = SimplefinAccount.create!(
       simplefin_item: @simplefin_item,

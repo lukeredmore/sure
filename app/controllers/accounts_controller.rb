@@ -1,6 +1,7 @@
 class AccountsController < ApplicationController
   include StreamExtensions
   include FilterClearable
+  include SwrPageCache
 
   # Sparkline and sidebar frames render no layout: skip layout-only setup and
   # never start an auto-sync from them. Sidebar still restores @account_group_tab.
@@ -82,6 +83,33 @@ class AccountsController < ApplicationController
   end
 
   def show
+    if !turbo_frame_request? && !statement_tab_active? && !grants_tab_frame_request?
+      return if swr_fresh?(
+        etag: [
+          "account_show_v1",
+          @account.id,
+          @account.updated_at&.to_f,
+          Current.family.entries_cache_version,
+          Current.family.tags_version,
+          Current.family.holdings_version,
+          Current.account_share_version,
+          ExchangeRate.updated_at_version,
+          Current.user.id,
+          Current.user.updated_at&.to_f,
+          I18n.locale,
+          Date.current,
+          params[:chart_view],
+          params[:start_date],
+          params[:end_date],
+          params[:tab],
+          params[:page],
+          params[:per_page],
+          activity_search_params.to_query
+        ],
+        last_modified: [ @account.updated_at, Current.family.latest_sync_completed_at ].compact.max
+      )
+    end
+
     @breadcrumbs = [
       [ t("breadcrumbs.home"), root_path ],
       [ t("breadcrumbs.accounts"), accounts_path ],

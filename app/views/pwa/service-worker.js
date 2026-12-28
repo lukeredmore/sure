@@ -1,9 +1,13 @@
 const CACHE_VERSION = 'v2';
 const ASSET_CACHE = 'assets-v1';
+const PAGE_CACHE = 'pages-v1';
 const OFFLINE_ASSETS = [
   '/offline.html',
   '/logo-offline.svg'
 ];
+const SWR_REVALIDATE_HEADER = 'X-SWR-Revalidate';
+const SWR_STATIC_PATHS = new Set(['/', '/transactions', '/reports', '/budgets']);
+const ACCOUNT_RESERVED_SEGMENTS = new Set(['new', 'sidebar', 'sync_all', 'edit']);
 
 function isImmutableAsset(url) {
   return (
@@ -11,6 +15,75 @@ function isImmutableAsset(url) {
     (/^\/assets\/.+-[0-9a-f]{8,}\./i.test(url.pathname) ||
       /^\/(android-chrome-192x192|logo-pwa|logo-pwa-maskable|apple-touch-icon)\.png$/.test(url.pathname))
   );
+}
+
+function isSwrPage(url) {
+  if (url.origin !== self.location.origin) return false;
+  if (SWR_STATIC_PATHS.has(url.pathname)) return true;
+
+  const accountMatch = url.pathname.match(/^\/accounts\/([^/]+)$/);
+  return Boolean(accountMatch && !ACCOUNT_RESERVED_SEGMENTS.has(accountMatch[1]));
+}
+
+function isLogoutOrAuthPath(url) {
+  return (
+    url.origin === self.location.origin &&
+    (/^\/sessions(\/|$)/.test(url.pathname) || /^\/auth\/logout/.test(url.pathname))
+  );
+}
+
+function isHtmlResponse(response) {
+  const contentType = response?.headers?.get?.('content-type') || '';
+  return contentType.includes('text/html');
+}
+
+function isMutationRequest(request) {
+  return ['POST', 'PUT', 'PATCH', 'DELETE'].includes((request.method || 'GET').toUpperCase());
+}
+
+function purgePageCache() {
+  return caches.delete(PAGE_CACHE);
+}
+
+async function notifyClients(message) {
+  if (!self.clients?.matchAll) return;
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of windows) {
+    client.postMessage?.(message);
+  }
+}
+
+async function revalidatePage(request) {
+  const url = request.url;
+  try {
+    const headers = new Headers(request.headers);
+    headers.set(SWR_REVALIDATE_HEADER, '1');
+    const networkResponse = await fetch(new Request(request, { headers, cache: 'no-store' }));
+
+    if (
+      networkResponse.status === 401 ||
+      networkResponse.status === 403 ||
+      (networkResponse.redirected && isLogoutOrAuthPath(new URL(networkResponse.url, self.location.origin)))
+    ) {
+      await purgePageCache();
+      await notifyClients({ type: 'SWR_PURGED', url });
+      return networkResponse;
+    }
+
+    if (networkResponse.ok && !networkResponse.redirected && isHtmlResponse(networkResponse)) {
+      const cache = await caches.open(PAGE_CACHE);
+      await cache.put(request, networkResponse.clone());
+      const html = await networkResponse.clone().text();
+      await notifyClients({ type: 'SWR_UPDATED', url, html });
+      return networkResponse;
+    }
+
+    await notifyClients({ type: 'SWR_REVALIDATED', url, ok: false });
+    return networkResponse;
+  } catch {
+    await notifyClients({ type: 'SWR_REVALIDATED', url, ok: false });
+    return null;
+  }
 }
 
 // Install event - cache the offline page and assets
@@ -30,7 +103,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cacheName) => {
-          if (cacheName !== CACHE_VERSION && cacheName !== ASSET_CACHE) {
+          if (cacheName !== CACHE_VERSION && cacheName !== ASSET_CACHE && cacheName !== PAGE_CACHE) {
             return caches.delete(cacheName);
           }
         })
@@ -42,9 +115,65 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch event - serve offline page when network fails
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SWR_PURGE') {
+    event.waitUntil(purgePageCache());
+  }
+});
+
+// Fetch event - SWR page cache, immutable assets, offline fallback
 self.addEventListener('fetch', (event) => {
-  // Handle navigation requests (page loads)
+  const url = new URL(event.request.url);
+
+  // Purge cached authenticated pages immediately on any same-origin mutation
+  if (url.origin === self.location.origin && isMutationRequest(event.request)) {
+    event.waitUntil(purgePageCache());
+    return;
+  }
+
+  // Purge cached pages on logout / auth navigation
+  if (event.request.mode === 'navigate' && isLogoutOrAuthPath(url)) {
+    event.waitUntil(purgePageCache());
+    return;
+  }
+
+  const isRevalidation = event.request.headers?.get?.(SWR_REVALIDATE_HEADER) === '1';
+  const wantsHtml =
+    event.request.mode === 'navigate' ||
+    (event.request.headers?.get?.('accept') || '').includes('text/html');
+
+  // Stale-while-revalidate for authenticated GET HTML pages
+  if (event.request.method === 'GET' && !isRevalidation && wantsHtml && isSwrPage(url)) {
+    event.respondWith(
+      caches.open(PAGE_CACHE).then(async (cache) => {
+        const cached = await cache.match(event.request);
+        if (cached) {
+          const revalidation = revalidatePage(event.request);
+          if (typeof event.waitUntil === 'function') event.waitUntil(revalidation);
+          notifyClients({ type: 'SWR_STALE', url: event.request.url });
+          return cached;
+        }
+
+        try {
+          const response = await fetch(event.request);
+          if (response.ok && !response.redirected && isHtmlResponse(response)) {
+            await cache.put(event.request, response.clone());
+          } else if (response.redirected && isLogoutOrAuthPath(new URL(response.url, self.location.origin))) {
+            await purgePageCache();
+          }
+          return response;
+        } catch (error) {
+          if (error.name === 'TypeError' || !navigator.onLine) {
+            return caches.match('/offline.html');
+          }
+          throw error;
+        }
+      })
+    );
+    return;
+  }
+
+  // Handle remaining navigation requests (page loads)
   if (event.request.mode === 'navigate') {
     event.respondWith(
       fetch(event.request).catch((error) => {
@@ -57,7 +186,7 @@ self.addEventListener('fetch', (event) => {
     );
   }
   // Handle offline assets (logo, etc.)
-  else if (OFFLINE_ASSETS.some(asset => new URL(event.request.url).pathname === asset)) {
+  else if (OFFLINE_ASSETS.some(asset => url.pathname === asset)) {
     event.respondWith(
       caches.match(event.request).then((response) => {
         return response || fetch(event.request);
@@ -65,7 +194,7 @@ self.addEventListener('fetch', (event) => {
     );
   }
   // Cache-first for fingerprinted assets and static PWA icons
-  else if (event.request.method === 'GET' && isImmutableAsset(new URL(event.request.url))) {
+  else if (event.request.method === 'GET' && isImmutableAsset(url)) {
     event.respondWith(
       caches.open(ASSET_CACHE).then((cache) => {
         return cache.match(event.request).then((cached) => {

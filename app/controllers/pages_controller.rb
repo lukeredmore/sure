@@ -1,5 +1,6 @@
 class PagesController < ApplicationController
   include Periodable
+  include SwrPageCache
 
   # Per-widget dashboard layout guardrails. Deterministic defaults the masonry
   # packer reads; users may override a grow widget's height via presets.
@@ -73,19 +74,39 @@ class PagesController < ApplicationController
       redirect_to chats_path and return
     end
 
-    @balance_sheet = Current.family.balance_sheet
-    @investment_statement = Current.family.investment_statement
-    @accounts = Current.user.accessible_accounts.visible.with_attached_logo
-
-    @dashboard_view_params = dashboard_view_params
-    @dashboard_period_label_overrides = dashboard_period_label_overrides
-    @dashboard_budget_period_items = dashboard_budget_period_items
-    @dashboard_sections, @hidden_dashboard_sections = build_dashboard_sections
     @customizing_dashboard = params[:customize].present?
-    @just_hidden_section = params[:hidden_section]
-    @just_shown_section = params[:shown_section]
+    @dashboard_view_params = dashboard_view_params
+    if swr_cacheable_dashboard_request?
+      version = dashboard_swr_etag
+      cache_key = dashboard_page_cache_key
+      if PageCache.current?(cache_key, version: version, family: Current.family, user: Current.user)
+        return if swr_fresh?(etag: version, last_modified: Current.family.latest_sync_completed_at)
+      end
 
-    @breadcrumbs = [ [ t("breadcrumbs.home"), root_path ], [ t("breadcrumbs.dashboard"), nil ] ]
+      csrf_token = form_authenticity_token
+      csp_nonce = content_security_policy_nonce
+      served = PageCache.serve(
+        cache_key,
+        version: version,
+        family: Current.family,
+        user: Current.user,
+        rebuild_later: -> { WarmReportsCacheJob.perform_later(Current.family) }
+      ) do
+        prepare_dashboard_data
+        sanitize_swr_html(render_to_string(:dashboard, formats: [ :html ]), csrf_token: csrf_token, csp_nonce: csp_nonce)
+      end
+
+      if served.stale
+        response.headers["Cache-Control"] = "private, no-store"
+      else
+        return if swr_fresh?(etag: version, last_modified: Current.family.latest_sync_completed_at)
+      end
+
+      render html: restore_swr_html(served.body, csrf_token: csrf_token, csp_nonce: csp_nonce).html_safe
+      return
+    end
+
+    prepare_dashboard_data
   end
 
   def intro
@@ -160,6 +181,54 @@ class PagesController < ApplicationController
   end
 
   private
+    def prepare_dashboard_data
+      @balance_sheet = Current.family.balance_sheet
+      @investment_statement = Current.family.investment_statement
+      @accounts = Current.user.accessible_accounts.visible.with_attached_logo
+
+      @dashboard_period_label_overrides = dashboard_period_label_overrides
+      @dashboard_budget_period_items = dashboard_budget_period_items
+      @dashboard_sections, @hidden_dashboard_sections = build_dashboard_sections
+      @just_hidden_section = params[:hidden_section]
+      @just_shown_section = params[:shown_section]
+
+      @breadcrumbs = [ [ t("breadcrumbs.home"), root_path ], [ t("breadcrumbs.dashboard"), nil ] ]
+    end
+
+    def swr_cacheable_dashboard_request?
+      request.get? && request.format.html? && !turbo_frame_request? && !@customizing_dashboard && flash.empty? && !Current.true_user&.super_admin?
+    end
+
+    def dashboard_page_cache_key
+      [
+        "dashboard_html_v1",
+        Current.family.id,
+        Current.user.id,
+        Current.account_share_version,
+        I18n.locale,
+        @period.start_date,
+        @period.end_date,
+        Digest::SHA256.hexdigest(@dashboard_view_params.to_query)
+      ].join("/")
+    end
+
+    def dashboard_swr_etag
+      Digest::SHA256.hexdigest([
+        Current.family.build_cache_key("dashboard_html_v1", invalidate_on_data_updates: true),
+        Current.family.entries_cache_version,
+        Current.family.holdings_version,
+        ExchangeRate.updated_at_version,
+        Current.account_share_version,
+        Current.user.id,
+        Current.user.updated_at&.to_f,
+        I18n.locale,
+        Date.current,
+        @period.start_date,
+        @period.end_date,
+        @dashboard_view_params.to_query
+      ].join("|"))
+    end
+
     def preferences_params
       prefs = params.require(:preferences)
       {}.tap do |permitted|

@@ -1,5 +1,6 @@
 class ReportsController < ApplicationController
   include Periodable
+  include SwrPageCache
 
   SIGN_AGNOSTIC_EXPENSE_KINDS = %w[loan_payment investment_contribution].freeze
 
@@ -30,6 +31,12 @@ class ReportsController < ApplicationController
   def index
     setup_report_period(show_flash: true)
     refresh = params[:refresh].present?
+    if !refresh && !turbo_frame_request?
+      return if swr_fresh?(
+        etag: [ report_body_cache_key, report_body_version, Current.user.updated_at&.to_f ],
+        last_modified: Current.family.latest_sync_completed_at
+      )
+    end
     served = PageCache.serve(
       report_body_cache_key,
       version: report_body_version,

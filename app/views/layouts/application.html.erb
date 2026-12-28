@@ -26,8 +26,8 @@ end %>
 <%= render "layouts/shared/htmldoc", sidebar_aware: true do %>
   <div
     class="flex flex-col lg:flex-row h-full bg-surface"
-    data-controller="app-layout privacy-mode sidebar-resize"
-    data-action="turbo:visit@document->app-layout#onVisit turbo:before-render@document->app-layout#onBeforeRender turbo:render@document->app-layout#onRender turbo:load@document->app-layout#onLoad turbo:fetch-request-error@document->app-layout#onVisitError turbo:frame-load->app-layout#onFrameLoad"
+    data-controller="app-layout privacy-mode sidebar-resize swr"
+    data-action="turbo:visit@document->app-layout#onVisit turbo:before-render@document->app-layout#onBeforeRender turbo:render@document->app-layout#onRender turbo:load@document->app-layout#onLoad turbo:fetch-request-error@document->app-layout#onVisitError turbo:frame-load->app-layout#onFrameLoad turbo:load@document->swr#clearStale submit@document->swr#onSubmit"
     data-app-layout-expanded-sidebar-class="<%= expanded_sidebar_class %>"
     data-app-layout-collapsed-sidebar-class="<%= collapsed_sidebar_class %>"
     data-app-layout-user-id-value="<%= Current.user.id %>">

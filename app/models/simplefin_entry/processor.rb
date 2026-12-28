@@ -34,7 +34,10 @@ class SimplefinEntry::Processor
     # be (re)created here on every sync - including ones the user manually deleted.
     return if pending? && !pending_enabled?
 
-    classification = investment_classification
+    if (activity_label = internal_investment_activity_label)
+      Rails.logger.debug("SimpleFIN: skipped internal investment activity (#{activity_label}) #{external_id}")
+      return
+    end
 
     import_adapter.import_transaction(
       external_id: external_id,
@@ -45,9 +48,7 @@ class SimplefinEntry::Processor
       source: "simplefin",
       merchant: merchant,
       notes: notes,
-      extra: extra_metadata,
-      kind: classification&.kind,
-      investment_activity_label: classification&.label
+      extra: extra_metadata
     )
   end
 
@@ -103,7 +104,7 @@ class SimplefinEntry::Processor
       { "simplefin" => sf }
     end
 
-    def investment_classification
+    def internal_investment_activity_label
       return nil unless account&.investment?
 
       classifier = @investment_classifier ||= SimplefinAccount::Transactions::InvestmentActivityClassifier.new(

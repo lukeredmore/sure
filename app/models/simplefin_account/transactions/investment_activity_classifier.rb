@@ -1,6 +1,4 @@
 class SimplefinAccount::Transactions::InvestmentActivityClassifier
-  Result = Data.define(:label, :kind)
-
   SWEEP_IN_PATTERN = /\bpurchase into core account\b|\bsweep in\b/i
   SWEEP_OUT_PATTERN = /\bredemption from core account\b|\bsweep out\b/i
   REINVESTMENT_PATTERN = /\breinvestment\b/i
@@ -38,28 +36,28 @@ class SimplefinAccount::Transactions::InvestmentActivityClassifier
     end
   end
 
-  # Classifies internal brokerage activity from SimpleFIN's flat transaction feed
-  # so trades, sweeps, and reinvestment buy legs are recorded as funds_movement
-  # instead of hitting cash flow, budgets, or auto-categorization.
+  # Identifies internal brokerage activity from SimpleFIN's flat transaction
+  # feed so trades, sweeps, reinvestment buy legs, and zero-dollar transfers
+  # are skipped instead of duplicating holdings/trades or cluttering Transactions.
   #
   # @param amount [BigDecimal] Sure-signed amount (positive = outflow, negative = inflow)
   # @param date [Date] Entry date
-  # @return [Result, nil]
+  # @return [String, nil] Matched activity label when internal, or nil to import normally
   def classify(amount:, date:, payee: nil, description: nil, memo: nil)
     text = [ payee, description, memo ].compact.join(" ")
 
-    return Result.new(label: "Sweep In", kind: "funds_movement") if SWEEP_IN_PATTERN.match?(text)
-    return Result.new(label: "Sweep Out", kind: "funds_movement") if SWEEP_OUT_PATTERN.match?(text)
-    return Result.new(label: "Reinvestment", kind: "funds_movement") if amount.positive? && REINVESTMENT_PATTERN.match?(text)
-    return Result.new(label: "Buy", kind: "funds_movement") if BUY_PATTERN.match?(text)
-    return Result.new(label: "Sell", kind: "funds_movement") if SELL_PATTERN.match?(text)
-    return Result.new(label: "Transfer", kind: "funds_movement") if amount.zero? && ZERO_TRANSFER_PATTERN.match?(text)
+    return "Sweep In" if SWEEP_IN_PATTERN.match?(text)
+    return "Sweep Out" if SWEEP_OUT_PATTERN.match?(text)
+    return "Reinvestment" if amount.positive? && REINVESTMENT_PATTERN.match?(text)
+    return "Buy" if BUY_PATTERN.match?(text)
+    return "Sell" if SELL_PATTERN.match?(text)
+    return "Transfer" if amount.zero? && ZERO_TRANSFER_PATTERN.match?(text)
 
     if amount.positive?
       norm_desc = normalize_text(description)
       if norm_desc.present?
-        return Result.new(label: "Reinvestment", kind: "funds_movement") if @inflow_pairs.include?([ date, norm_desc, amount ])
-        return Result.new(label: "Buy", kind: "funds_movement") if security_buy_outflow?(norm_desc)
+        return "Reinvestment" if @inflow_pairs.include?([ date, norm_desc, amount ])
+        return "Buy" if security_buy_outflow?(norm_desc)
       end
     end
 

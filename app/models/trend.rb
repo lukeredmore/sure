@@ -64,7 +64,11 @@ class Trend
 
   def percent_formatted
     if percent.finite?
-      "#{percent.round(1)}%"
+      ActiveSupport::NumberHelper.number_to_percentage(
+        percent.zero? ? 0.0 : percent,
+        precision: 1,
+        delimiter: I18n.t("number.format.delimiter")
+      )
     else
       percent > 0 ? "＋∞" : "-∞"
     end

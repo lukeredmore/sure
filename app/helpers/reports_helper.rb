@@ -154,7 +154,7 @@ module ReportsHelper
         direction = row.change.negative? ? "less" : "more"
         amount = spending_money(row.change.abs)
         lines << if row.ratio
-          t("reports.spending_vs_normal.tooltip.#{direction}", amount: amount, percent: number_to_percentage(row.ratio.abs * 100, precision: 0))
+          t("reports.spending_vs_normal.tooltip.#{direction}", amount: amount, percent: number_to_percentage(row.ratio.abs * 100, precision: 0, delimiter: I18n.t("number.format.delimiter")))
         else
           t("reports.spending_vs_normal.tooltip.#{direction}_no_percent", amount: amount)
         end

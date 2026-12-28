@@ -848,6 +848,13 @@ class ReportsControllerTest < ActionDispatch::IntegrationTest
     assert_changes_shown({ expenses: "+10.0%" }, period_type: :monthly, start_date: "2021-04-01", end_date: "2021-04-30")
   end
 
+  test "large period-over-period percentage changes include thousands delimiters" do
+    create_transaction(date: Date.new(2021, 3, 10), amount: -100)
+    create_transaction(date: Date.new(2021, 4, 10), amount: -3736.20)
+
+    assert_changes_shown({ income: "+3,636.2%" }, period_type: :monthly, start_date: "2021-04-01", end_date: "2021-04-30")
+  end
+
   test "March is compared with the whole of February and nothing of January" do
     [ 2020, 2021 ].each do |year|
       pay_on_last_day(Date.new(year, 1, 1), Date.new(year, 3, 1))
@@ -2757,14 +2764,14 @@ class ReportsControllerTest < ActionDispatch::IntegrationTest
       assert_response :success
       expected.each do |card, change|
         heading = css_select("h3").find { |h3| h3.text.strip == I18n.t("reports.summary.total_#{card}") }
-        assert_equal change, heading.ancestors("div")[2].text[/[+-][\d.]+%/], "#{card} on the page, #{params}"
+        assert_equal change, heading.ancestors("div")[2].text[/[+-][\d,.]+%/], "#{card} on the page, #{params}"
       end
 
       get print_reports_path(params)
       assert_response :success
       expected.each do |card, change|
         label = css_select(".tufte-metric-card-label").find { |span| span.text == I18n.t("reports.print.summary.#{card}") }
-        in_print = label.parent.at_css(".tufte-metric-card-change")&.text.to_s[/[+-][\d.]+%/] || "+0.0%"
+        in_print = label.parent.at_css(".tufte-metric-card-change")&.text.to_s[/[+-][\d,.]+%/] || "+0.0%"
         assert_equal change, in_print, "#{card} in print, #{params}"
       end
     end

@@ -455,7 +455,12 @@ class UI::Account::Chart < ApplicationComponent
     end
 
     def localized_percent(percent)
-      ActiveSupport::NumberHelper.number_to_percentage(percent, precision: 1, locale: I18n.locale)
+      ActiveSupport::NumberHelper.number_to_percentage(
+        percent,
+        precision: 1,
+        delimiter: I18n.t("number.format.delimiter", locale: I18n.locale),
+        locale: I18n.locale
+      )
     end
 
     def chart_params

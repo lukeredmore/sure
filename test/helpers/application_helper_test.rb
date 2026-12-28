@@ -261,4 +261,15 @@ class ApplicationHelperTest < ActionView::TestCase
   ensure
     singleton_class.send(:remove_method, :lucide_icon) if singleton_class.method_defined?(:lucide_icon)
   end
+
+  test "#format_percentage formats thousands delimiters, precision, and signs" do
+    assert_nil format_percentage(nil)
+    assert_equal "+3,636.2%", format_percentage(3636.2, signify_positive: true)
+    assert_equal "-1,234.5%", format_percentage(-1234.5, signify_positive: true)
+    assert_equal "0%", format_percentage(0)
+    assert_equal "60.0%", format_percentage(BigDecimal("60.0"))
+    assert_equal "+0.0%", format_percentage(-0.0, signify_positive: true)
+    assert_equal "+3,636.2", format_percentage(3636.2, signify_positive: true, format: "%n")
+    assert_equal "+3.636,2%", format_percentage(3636.2, signify_positive: true, locale: :de)
+  end
 end

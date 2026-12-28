@@ -19,7 +19,7 @@
         <span class="tufte-metric-card-value tufte-income"><%= @summary_metrics[:current_income].format %></span>
         <% if @summary_metrics[:income_change] && @summary_metrics[:income_change] != 0 %>
           <span class="tufte-metric-card-change <%= @summary_metrics[:income_change] >= 0 ? "tufte-up" : "tufte-down" %>">
-            <%= t("reports.print.summary.vs_prior", percent: (@summary_metrics[:income_change] >= 0 ? "+#{@summary_metrics[:income_change]}" : @summary_metrics[:income_change].to_s)) %>
+            <%= t("reports.print.summary.vs_prior", percent: format_percentage(@summary_metrics[:income_change], signify_positive: true, format: "%n")) %>
           </span>
         <% end %>
         <% if has_sparkline_data?(@trends_data) %>
@@ -34,7 +34,7 @@
         <span class="tufte-metric-card-value tufte-expense"><%= @summary_metrics[:current_expenses].format %></span>
         <% if @summary_metrics[:expense_change] && @summary_metrics[:expense_change] != 0 %>
           <span class="tufte-metric-card-change <%= @summary_metrics[:expense_change] >= 0 ? "tufte-down" : "tufte-up" %>">
-            <%= t("reports.print.summary.vs_prior", percent: (@summary_metrics[:expense_change] >= 0 ? "+#{@summary_metrics[:expense_change]}" : @summary_metrics[:expense_change].to_s)) %>
+            <%= t("reports.print.summary.vs_prior", percent: format_percentage(@summary_metrics[:expense_change], signify_positive: true, format: "%n")) %>
           </span>
         <% end %>
         <% if has_sparkline_data?(@trends_data) %>
@@ -52,7 +52,7 @@
           savings_rate = @summary_metrics[:current_income].amount > 0 ? ((@summary_metrics[:net_savings].amount / @summary_metrics[:current_income].amount) * 100).round(0) : 0
         %>
         <% if savings_rate != 0 %>
-          <span class="tufte-metric-card-change text-secondary"><%= t("reports.print.summary.of_income", percent: savings_rate) %></span>
+          <span class="tufte-metric-card-change text-secondary"><%= t("reports.print.summary.of_income", percent: format_percentage(savings_rate, precision: 0, format: "%n")) %></span>
         <% end %>
         <% if has_sparkline_data?(@trends_data) %>
           <svg width="60" height="20" viewBox="0 0 60 20" style="display:block;margin-top:6px;">
@@ -64,7 +64,7 @@
       <% if @summary_metrics[:budget_percent] %>
         <div class="tufte-metric-card tufte-metric-card-sm">
           <span class="tufte-metric-card-label"><%= t("reports.print.summary.budget") %></span>
-          <span class="tufte-metric-card-value"><%= @summary_metrics[:budget_percent] %>%</span>
+          <span class="tufte-metric-card-value"><%= format_percentage(@summary_metrics[:budget_percent]) %></span>
           <span class="tufte-metric-card-change text-secondary"><%= t("reports.print.summary.used") %></span>
         </div>
       <% end %>
@@ -161,7 +161,7 @@
               <td class="tufte-right <%= trend[:net] >= 0 ? "tufte-income" : "tufte-expense" %>"><%= Money.new(trend[:net], Current.family.currency).format %></td>
               <td class="tufte-right">
                 <% month_savings_rate = trend[:income] > 0 ? ((trend[:net].to_f / trend[:income].to_f) * 100).round(0) : 0 %>
-                <%= month_savings_rate %>%
+                <%= format_percentage(month_savings_rate, precision: 0) %>
               </td>
             </tr>
           <% end %>
@@ -182,7 +182,7 @@
             <td class="tufte-right tufte-income"><%= Money.new(avg_income, Current.family.currency).format %></td>
             <td class="tufte-right tufte-expense"><%= Money.new(avg_expenses, Current.family.currency).format %></td>
             <td class="tufte-right <%= avg_net >= 0 ? "tufte-income" : "tufte-expense" %>"><%= Money.new(avg_net, Current.family.currency).format %></td>
-            <td class="tufte-right"><%= overall_savings_rate %>%</td>
+            <td class="tufte-right"><%= format_percentage(overall_savings_rate, precision: 0) %></td>
           </tr>
         </tfoot>
       </table>

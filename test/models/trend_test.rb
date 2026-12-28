@@ -59,4 +59,12 @@ class TrendTest < ActiveSupport::TestCase
   test "raises validation error when current is blank" do
     assert_raises(ActiveModel::ValidationError) { Trend.new(current: nil, previous: 0) }
   end
+
+  test "percent_formatted includes thousands delimiters and respects locale" do
+    assert_equal "3,636.2%", Trend.new(current: 3736.2, previous: 100).percent_formatted
+    assert_equal "-1,234.5%", Trend.new(current: -1134.5, previous: 100).percent_formatted
+    assert_equal "3.636,2%", I18n.with_locale(:de) { Trend.new(current: 3736.2, previous: 100).percent_formatted }
+    assert_equal "＋∞", Trend.new(current: 100, previous: 0).percent_formatted
+    assert_equal "-∞", Trend.new(current: -100, previous: 0).percent_formatted
+  end
 end

@@ -226,6 +226,17 @@ module ApplicationHelper
     Money.new(number_or_money).format(options)
   end
 
+  def format_percentage(value, precision: nil, signify_positive: false, delimiter: nil, **options)
+    return nil if value.nil?
+
+    precision = value.is_a?(Integer) ? 0 : 1 if precision.nil?
+    normalized = value.respond_to?(:zero?) && value.zero? ? 0 : value
+    locale = options[:locale] || I18n.locale
+    delimiter = I18n.t("number.format.delimiter", locale: locale) if delimiter.nil?
+    formatted = number_to_percentage(normalized, precision: precision, delimiter: delimiter, **options)
+    signify_positive && normalized >= 0 ? "+#{formatted}" : formatted
+  end
+
   # Format each native-currency total independently, preserving order and transfer exclusions.
   def totals_by_currency(collection:, money_method:, separator: " | ", negate: false)
     collection.group_by(&:currency)

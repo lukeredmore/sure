@@ -44,7 +44,7 @@ class PagesHelperTest < ActionView::TestCase
     balance_sheet.stubs(:syncing?).returns(false)
     base = dashboard_balance_sheet_cache_key(family: @family, balance_sheet: balance_sheet)
 
-    @user.update!(always_expanded_account_groups: [ "depository" ])
+    @user.update!(preferences: (@user.preferences || {}).merge("always_expanded_account_groups" => [ "depository" ]))
     after_pref = dashboard_balance_sheet_cache_key(family: @family, balance_sheet: balance_sheet)
     assert_not_equal base, after_pref
 

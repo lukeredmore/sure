@@ -18,6 +18,7 @@ function isImmutableAsset(url) {
 }
 
 function isSwrPage(url) {
+  if (self.__DISABLE_SWR_PAGES__) return false;
   if (url.origin !== self.location.origin) return false;
   if (SWR_STATIC_PATHS.has(url.pathname)) return true;
 

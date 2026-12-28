@@ -75,7 +75,7 @@
                   data-merchant-id=""
                   data-merchant-name=""
                   data-filter-name="<%= include_blank %>">
-            <span class="check-icon w-5 shrink-0 <%= "hidden" unless selected_id.blank? %>">
+            <span class="check-icon w-5 shrink-0 <%= "invisible" unless selected_id.blank? %>">
               <%= check_icon %>
             </span>
             <span class="text-secondary"><%= include_blank %></span>
@@ -95,7 +95,7 @@
                   data-merchant-id="<%= merchant.id %>"
                   data-merchant-name="<%= merchant.name %>"
                   data-filter-name="<%= merchant.name %>">
-            <span class="check-icon w-5 shrink-0 <%= "hidden" unless selected %>">
+            <span class="check-icon w-5 shrink-0 <%= "invisible" unless selected %>">
               <%= check_icon %>
             </span>
             <span data-merchant-select-avatar class="shrink-0">

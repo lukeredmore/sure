@@ -27,6 +27,12 @@ class SimplefinAccount::Transactions::Processor
 
     # Use a shared adapter to accumulate skipped entries across all transactions
     adapter = Account::ProviderImportAdapter.new(acct) if acct
+    classifier = if acct&.investment?
+      SimplefinAccount::Transactions::InvestmentActivityClassifier.new(
+        transactions: transactions,
+        holdings: simplefin_account.raw_holdings_payload
+      )
+    end
 
     # Each entry is processed inside a transaction, but to avoid locking up the DB when
     # there are hundreds or thousands of transactions, we process them individually.
@@ -34,7 +40,8 @@ class SimplefinAccount::Transactions::Processor
       SimplefinEntry::Processor.new(
         transaction_data,
         simplefin_account: simplefin_account,
-        import_adapter: adapter
+        import_adapter: adapter,
+        investment_classifier: classifier
       ).process
       processed_count += 1
     rescue => e

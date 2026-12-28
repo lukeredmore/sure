@@ -282,4 +282,71 @@ class SimplefinAccount::Transactions::ProcessorInvestmentTest < ActiveSupport::T
     @simplefin_account.reload
     assert_equal [], @simplefin_account.raw_transactions_payload
   end
+
+  test "classifies internal brokerage churn as funds_movement while keeping dividends, interest, and taxes standard" do
+    @simplefin_account.update!(
+      raw_transactions_payload: [
+        { "id" => "TRN-sell", "posted" => "2026-11-16", "amount" => "7020.12", "payee" => "Amazon", "description" => "YOU SOLD VSP26111600000026001 AMAZON.COM INC (AMZN) (Cash)" },
+        { "id" => "TRN-buy-cd", "posted" => "2026-11-02", "amount" => "-7000.00", "payee" => "Investment Buy", "description" => "YOU BOUGHT MORGAN STANLEY CD (Cash)" },
+        { "id" => "TRN-sweep-in", "posted" => "2026-11-17", "amount" => "-4881.94", "payee" => "Into Core Account Cash", "description" => "PURCHASE INTO CORE ACCOUNT CASH (315994103) (Cash)" },
+        { "id" => "TRN-reinv-cash", "posted" => "2026-11-30", "amount" => "-5.44", "payee" => "Reinvestment Cash", "description" => "REINVESTMENT CASH (315994103) (Cash)" },
+        { "id" => "TRN-interest", "posted" => "2026-11-30", "amount" => "5.44", "payee" => "Interest Income", "description" => "INTEREST EARNED CASH (315994103) (Cash)" },
+        { "id" => "TRN-tax", "posted" => "2026-11-16", "amount" => "-1544.46", "payee" => "Journaled Rsu Federal Incom Cash", "description" => "JOURNALED RSU US Federal Incom (Cash)" },
+        { "id" => "TRN-vg-div", "posted" => "2026-12-23", "amount" => "424.98", "payee" => "Vanguard", "description" => "VANGUARD LIFESTRATEGY 80/20" },
+        { "id" => "TRN-vg-reinv", "posted" => "2026-12-23", "amount" => "-424.98", "payee" => "Vanguard", "description" => "VANGUARD LIFESTRATEGY 80/20" },
+        { "id" => "TRN-vg-buy", "posted" => "2026-12-02", "amount" => "-250.00", "payee" => "Vanguard", "description" => "VANGUARD LIFESTRATEGY 80/20" },
+        { "id" => "TRN-rh-buy", "posted" => "2026-11-13", "amount" => "-500.00", "payee" => "Nvidia", "description" => "buy 3.021056 shares of NVIDIA for $165.50 each" },
+        { "id" => "TRN-401k-zero", "posted" => "2026-12-01", "amount" => "0.00", "payee" => "Transferout", "description" => "transferOut" }
+      ]
+    )
+
+    SimplefinAccount::Transactions::Processor.new(@simplefin_account).process
+
+    assert_entry_classification "simplefin_TRN-sell", "funds_movement", "Sell"
+    assert_entry_classification "simplefin_TRN-buy-cd", "funds_movement", "Buy"
+    assert_entry_classification "simplefin_TRN-sweep-in", "funds_movement", "Sweep In"
+    assert_entry_classification "simplefin_TRN-reinv-cash", "funds_movement", "Reinvestment"
+    assert_entry_classification "simplefin_TRN-vg-reinv", "funds_movement", "Reinvestment"
+    assert_entry_classification "simplefin_TRN-vg-buy", "funds_movement", "Buy"
+    assert_entry_classification "simplefin_TRN-rh-buy", "funds_movement", "Buy"
+    assert_entry_classification "simplefin_TRN-401k-zero", "funds_movement", "Transfer"
+
+    assert_entry_classification "simplefin_TRN-interest", "standard", "Interest"
+    assert_entry_classification "simplefin_TRN-tax", "standard", nil
+    assert_entry_classification "simplefin_TRN-vg-div", "standard", nil
+  end
+
+  test "does not reclassify non-investment depository accounts" do
+    depository_account = accounts(:depository)
+    depository_sfa = SimplefinAccount.create!(
+      simplefin_item: @simplefin_item,
+      name: "Checking",
+      account_id: "ACT-checking-999",
+      currency: "USD",
+      account_type: "checking",
+      current_balance: 1000.00,
+      account: depository_account,
+      raw_transactions_payload: [
+        { "id" => "TRN-dep-sell", "posted" => "2026-11-16", "amount" => "100.00", "payee" => "Store", "description" => "YOU SOLD ITEM" }
+      ]
+    )
+
+    SimplefinAccount::Transactions::Processor.new(depository_sfa).process
+
+    entry = depository_account.entries.find_by!(external_id: "simplefin_TRN-dep-sell")
+    assert_equal "standard", entry.transaction.kind
+    assert_nil entry.transaction.investment_activity_label
+  end
+
+  private
+
+    def assert_entry_classification(external_id, expected_kind, expected_label)
+      entry = @account.entries.find_by!(external_id: external_id)
+      assert_equal expected_kind, entry.transaction.kind, "Expected #{external_id} kind to be #{expected_kind}"
+      if expected_label.nil?
+        assert_nil entry.transaction.investment_activity_label, "Expected #{external_id} label to be nil"
+      else
+        assert_equal expected_label, entry.transaction.investment_activity_label, "Expected #{external_id} label to be #{expected_label}"
+      end
+    end
 end

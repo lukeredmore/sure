@@ -6,6 +6,12 @@ class WarmReportsCacheJob < ApplicationJob
 
   def perform(family)
     family.users.find_each do |user|
+      begin
+        PagesController.warm_dashboard_cache(user: user)
+      rescue StandardError => e
+        Rails.logger.warn("[WarmReportsCacheJob] dashboard for user #{user.id} failed: #{e.class}: #{e.message}")
+      end
+
       ReportsController::WARMED_PERIOD_TYPES.each do |period_type|
         ReportsController.warm_body_cache(user: user, query: { period_type: period_type })
       rescue StandardError => e

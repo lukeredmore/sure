@@ -1,8 +1,17 @@
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
+const ASSET_CACHE = 'assets-v1';
 const OFFLINE_ASSETS = [
   '/offline.html',
   '/logo-offline.svg'
 ];
+
+function isImmutableAsset(url) {
+  return (
+    url.origin === self.location.origin &&
+    (/^\/assets\/.+-[0-9a-f]{8,}\./i.test(url.pathname) ||
+      /^\/(android-chrome-192x192|logo-pwa|logo-pwa-maskable|apple-touch-icon)\.png$/.test(url.pathname))
+  );
+}
 
 // Install event - cache the offline page and assets
 self.addEventListener('install', (event) => {
@@ -21,7 +30,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cacheName) => {
-          if (cacheName !== CACHE_VERSION) {
+          if (cacheName !== CACHE_VERSION && cacheName !== ASSET_CACHE) {
             return caches.delete(cacheName);
           }
         })
@@ -52,6 +61,23 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       caches.match(event.request).then((response) => {
         return response || fetch(event.request);
+      })
+    );
+  }
+  // Cache-first for fingerprinted assets and static PWA icons
+  else if (event.request.method === 'GET' && isImmutableAsset(new URL(event.request.url))) {
+    event.respondWith(
+      caches.open(ASSET_CACHE).then((cache) => {
+        return cache.match(event.request).then((cached) => {
+          if (cached) return cached;
+
+          return fetch(event.request).then((response) => {
+            if (response && response.ok) {
+              cache.put(event.request, response.clone());
+            }
+            return response;
+          });
+        });
       })
     );
   }

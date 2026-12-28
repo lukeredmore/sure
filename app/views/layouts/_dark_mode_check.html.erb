@@ -1,5 +1,25 @@
 <script nonce="<%= content_security_policy_nonce %>">
-  if (localStorage.theme === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-    document.documentElement.setAttribute("data-theme", "dark");
-  }
+  (function () {
+    var apply = function () {
+      var root = document.documentElement;
+      var preference = root.getAttribute("data-theme-user-preference-value") || root.getAttribute("data-theme");
+      var theme;
+      if (preference === "dark" || preference === "light") {
+        theme = preference;
+      } else if (preference === "system") {
+        theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      } else if (localStorage.theme === "dark" || localStorage.theme === "light") {
+        theme = localStorage.theme;
+      } else {
+        theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+      root.setAttribute("data-theme", theme);
+    };
+    apply();
+    if (document.addEventListener) {
+      document.removeEventListener("turbo:before-render", window.sureDarkModeBeforeRender);
+      window.sureDarkModeBeforeRender = apply;
+      document.addEventListener("turbo:before-render", apply);
+    }
+  })();
 </script>

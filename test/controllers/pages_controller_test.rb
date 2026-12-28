@@ -383,6 +383,57 @@ class PagesControllerTest < ActionDispatch::IntegrationTest
     assert_response :ok
   end
 
+  test "dark mode check runs before tailwind stylesheet in head" do
+    get root_path
+
+    assert_response :ok
+    script_pos = response.body.index("sureDarkModeBeforeRender")
+    stylesheet_pos = response.body.index('rel="stylesheet"')
+    assert script_pos.present?, "expected inline dark mode script in head"
+    assert stylesheet_pos.present?, "expected stylesheet link in head"
+    assert_operator script_pos, :<, stylesheet_pos
+  end
+
+  test "dashboard widgets hit cache on repeat requests and invalidate on new entries" do
+    memory_cache = ActiveSupport::Cache::MemoryStore.new
+    Rails.stubs(:cache).returns(memory_cache)
+
+    get root_path
+    assert_response :ok
+
+    IncomeStatement.any_instance.expects(:build_period_total).never
+    IncomeStatement.any_instance.expects(:monthly_income_expense_totals).never
+    get root_path
+    assert_response :ok
+
+    IncomeStatement.any_instance.unstub(:build_period_total)
+    IncomeStatement.any_instance.unstub(:monthly_income_expense_totals)
+
+    @family.accounts.first!.entries.create!(
+      name: "Cache invalidation expense",
+      date: Date.current,
+      amount: 25,
+      currency: @family.currency,
+      entryable: Transaction.new
+    )
+
+    IncomeStatement.any_instance.expects(:monthly_income_expense_totals).at_least_once.returns({})
+    get root_path
+    assert_response :ok
+  end
+
+  test "warm_dashboard_cache populates memory store for subsequent dashboard request" do
+    memory_cache = ActiveSupport::Cache::MemoryStore.new
+    Rails.stubs(:cache).returns(memory_cache)
+
+    assert PagesController.warm_dashboard_cache(user: @user)
+
+    IncomeStatement.any_instance.expects(:build_period_total).never
+    IncomeStatement.any_instance.expects(:monthly_income_expense_totals).never
+    get root_path
+    assert_response :ok
+  end
+
   test "intro page requires guest role" do
     get intro_path
 

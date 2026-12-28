@@ -106,3 +106,52 @@ test("failed existing-window navigation falls back to a new insight window", asy
   assert.equal(focused, false);
   assert.deepEqual(state.opened, ["https://sure.example/insights"]);
 });
+
+test("fingerprinted assets are cached and served cache-first while dynamic routes bypass asset cache", async () => {
+  const store = new Map();
+  let fetchCalls = 0;
+  const handlers = new Map();
+  const self = {
+    location: { origin: "https://sure.example" },
+    addEventListener: (name, handler) => handlers.set(name, handler),
+    skipWaiting: () => {},
+    clients: { claim: () => Promise.resolve() },
+  };
+  const caches = {
+    open: async (name) => ({
+      match: async (req) => store.get(`${name}:${req.url}`),
+      put: async (req, res) => store.set(`${name}:${req.url}`, res),
+    }),
+    match: async () => undefined,
+  };
+  const fetch = async (req) => {
+    fetchCalls += 1;
+    return {
+      ok: true,
+      url: req.url,
+      clone() {
+        return { ...this };
+      },
+    };
+  };
+  vm.runInNewContext(source, { self, URL, caches, fetch });
+
+  const assetReq = { url: "https://sure.example/assets/tailwind-a1b2c3d4.css", method: "GET", mode: "no-cors" };
+  let firstResponse;
+  handlers.get("fetch")({ request: assetReq, respondWith: (p) => { firstResponse = p; } });
+  assert.equal((await firstResponse).ok, true);
+  assert.equal(fetchCalls, 1);
+  assert.equal(store.has(`assets-v1:${assetReq.url}`), true);
+
+  let secondResponse;
+  handlers.get("fetch")({ request: assetReq, respondWith: (p) => { secondResponse = p; } });
+  assert.equal((await secondResponse).ok, true);
+  assert.equal(fetchCalls, 1);
+
+  let dynamicResponse;
+  handlers.get("fetch")({
+    request: { url: "https://sure.example/accounts", method: "GET", mode: "cors" },
+    respondWith: (p) => { dynamicResponse = p; },
+  });
+  assert.equal(dynamicResponse, undefined);
+});

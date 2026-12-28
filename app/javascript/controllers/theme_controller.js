@@ -20,11 +20,11 @@ export default class extends Controller {
   updateTheme(event) {
     const selectedTheme = event.currentTarget.value;
     if (selectedTheme === "system") {
-      this.setTheme(this.systemPrefersDark());
+      this.setTheme(this.systemPrefersDark(), { persist: false });
     } else if (selectedTheme === "dark") {
-      this.setTheme(true);
+      this.setTheme(true, { persist: true });
     } else {
-      this.setTheme(false);
+      this.setTheme(false, { persist: true });
     }
   }
 
@@ -41,9 +41,13 @@ export default class extends Controller {
 
   // Sets the data-theme attribute and broadcasts a `theme:change` event so
   // imperative consumers (D3/SVG/canvas) can repaint without polling.
-  setTheme(isDark) {
+  setTheme(isDark, { persist = this.userPreferenceValue !== "system" } = {}) {
     const theme = isDark ? "dark" : "light";
-    localStorage.theme = theme;
+    if (persist) {
+      localStorage.theme = theme;
+    } else {
+      localStorage.removeItem("theme");
+    }
     document.documentElement.setAttribute("data-theme", theme);
     document.documentElement.dispatchEvent(
       new CustomEvent("theme:change", { detail: { theme } }),

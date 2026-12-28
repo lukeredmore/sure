@@ -89,6 +89,7 @@ class AccountsController < ApplicationController
           "account_show_v1",
           @account.id,
           @account.updated_at&.to_f,
+          Current.family.updated_at&.to_f,
           Current.family.entries_cache_version,
           Current.family.tags_version,
           Current.family.holdings_version,

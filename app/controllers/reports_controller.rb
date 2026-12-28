@@ -33,7 +33,7 @@ class ReportsController < ApplicationController
     refresh = params[:refresh].present?
     if !refresh && !turbo_frame_request?
       return if swr_fresh?(
-        etag: [ report_body_cache_key, report_body_version, Current.user.updated_at&.to_f ],
+        etag: [ report_body_cache_key, report_body_version, Current.family.updated_at&.to_f, Current.user.updated_at&.to_f ],
         last_modified: Current.family.latest_sync_completed_at
       )
     end

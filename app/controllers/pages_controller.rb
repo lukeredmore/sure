@@ -671,7 +671,7 @@ class PagesController < ApplicationController
     # nil account_ids means every eligible account.
     def build_cashflow_donut_data(period, account_ids, eligible_accounts)
       cache_key = [ *dashboard_income_cache_base_key, "cashflow_donut", period.start_date, period.end_date, account_ids&.sort, Date.current ]
-      Rails.cache.fetch(cache_key, expires_in: 12.hours) do
+      cached = Rails.cache.fetch(cache_key, expires_in: 12.hours) do
         net_totals = if account_ids
           Current.family.income_statement(accounts: eligible_accounts.where(id: account_ids)).net_category_totals(period: period)
         else
@@ -703,10 +703,11 @@ class PagesController < ApplicationController
           total_expense: total_expense.to_f.round(2),
           net: net.to_f.round(2),
           currency: net_totals.currency,
-          period: period,
           account_ids: account_ids
         }
       end
+
+      cached.merge(period: period)
     end
 
     def dashboard_period_label_overrides
@@ -851,6 +852,8 @@ class PagesController < ApplicationController
     # full curve, sharing a day-of-period axis.
     def build_spending_trend_data(income_statement, period, category_filter)
       category_ids = category_filter.category_ids
+      current_period, *comparison_periods = spending_trend_periods(period)
+      previous_period = comparison_periods.first
       cache_key = [
         *dashboard_income_cache_base_key,
         "spending_trend",
@@ -865,8 +868,6 @@ class PagesController < ApplicationController
         anchor_date = [ period.end_date, Date.current ].min
         budget_start, budget_end = Budget.period_for(anchor_date, family: Current.family)
         full_budget_period = Period.custom(start_date: budget_start, end_date: budget_end)
-        current_period, *comparison_periods = spending_trend_periods(period)
-        previous_period = comparison_periods.first
 
         cumulative_series = ->(p) do
           daily = income_statement.daily_expense_series(period: p, category_ids: category_ids).index_by(&:date)
@@ -897,8 +898,6 @@ class PagesController < ApplicationController
         currency = income_statement.family.currency
 
         {
-          current_period: current_period,
-          previous_period: previous_period,
           days: axis_days,
           current_days: axis_days,
           axis_labels: spending_trend_axis_labels(budget_start, axis_days),
@@ -916,6 +915,8 @@ class PagesController < ApplicationController
       end
 
       cached.merge(
+        current_period: current_period,
+        previous_period: previous_period,
         category_options: category_filter.options,
         selected_category_count: category_filter.selected_count,
         category_ids: category_ids
@@ -983,7 +984,7 @@ class PagesController < ApplicationController
 
     def build_money_flow_data(income_statement, period, account_ids)
       cache_key = [ *dashboard_income_cache_base_key, "money_flow", period.key, period.start_date, period.end_date, account_ids&.sort, Date.current ]
-      Rails.cache.fetch(cache_key, expires_in: 12.hours) do
+      cached = Rails.cache.fetch(cache_key, expires_in: 12.hours) do
         selected_totals = income_statement.totals_for(period, account_ids: account_ids)
         bar_periods = money_flow_bar_periods(period)
         custom_month = Current.family.uses_custom_month_start?
@@ -1017,7 +1018,6 @@ class PagesController < ApplicationController
 
         {
           bars: bars,
-          period: period,
           summary_label: money_flow_summary_label(period),
           income: selected_totals.income_money,
           expense: selected_totals.expense_money,
@@ -1025,6 +1025,8 @@ class PagesController < ApplicationController
           account_ids: account_ids
         }
       end
+
+      cached.merge(period: period)
     end
 
     def money_flow_bar_periods(period)

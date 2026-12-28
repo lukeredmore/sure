@@ -61,9 +61,20 @@
   <%= render "shared/exchange_rate_notes", family: Current.family, classes: "mb-4" %>
 
   <% if accessible_accounts.any? %>
-    <div class="flex items-center justify-end mb-4">
-      <%# Keeps the widgets' own months and filters; a preset replaces any custom range. %>
-      <%= render UI::PeriodPicker.new(selected: @period, url: root_path, frame: "dashboard_sections", extra_params: @dashboard_view_params.except(:start_date, :end_date)) %>
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+      <p class="text-sm text-secondary">
+        <%= t("pages.dashboard.date_range", start_date: l(@period.start_date, format: :long), end_date: l(@period.end_date, format: :long)) %>
+      </p>
+      <%# Keeps the widgets' own filters; a preset replaces any custom range. %>
+      <%= render UI::PeriodPicker.new(
+            selected: @period,
+            url: root_path,
+            frame: "dashboard_sections",
+            extra_params: @dashboard_view_params.except(:start_date, :end_date),
+            label_overrides: @dashboard_period_label_overrides,
+            extra_items: @dashboard_budget_period_items,
+            max_height: "20rem"
+          ) %>
     </div>
   <% end %>
 

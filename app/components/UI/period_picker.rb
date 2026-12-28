@@ -15,7 +15,7 @@ class UI::PeriodPicker < ApplicationComponent
   #
   # NOTE: `url` must be a path without a query string; pass query state via
   # `extra_params` so the picker can compose `?period=…` cleanly.
-  attr_reader :selected, :selected_key, :url, :frame, :extra_params, :custom_extra_params, :placement, :options
+  attr_reader :selected, :selected_key, :url, :frame, :extra_params, :custom_extra_params, :placement, :options, :label_overrides, :extra_items, :max_height
 
   # `options` narrows the menu to [key, label] pairs, for a chart that offers
   # its own timescales under the shared period keys (the loan chart). Without
@@ -24,7 +24,7 @@ class UI::PeriodPicker < ApplicationComponent
   # `custom_extra_params` replaces `extra_params` on the custom row, for a page
   # whose presets drop state tied to the range they replace (the account page's
   # dragged activity dates) while re-applying that range keeps it.
-  def initialize(selected:, url:, frame: nil, extra_params: {}, custom_extra_params: nil, placement: "bottom-end", options: nil)
+  def initialize(selected:, url:, frame: nil, extra_params: {}, custom_extra_params: nil, placement: "bottom-end", options: nil, label_overrides: {}, extra_items: [], max_height: nil)
     @selected = selected
     @selected_key = selected.respond_to?(:key) ? selected.key : selected.to_s
     @url = url
@@ -33,17 +33,23 @@ class UI::PeriodPicker < ApplicationComponent
     @custom_extra_params = custom_extra_params&.symbolize_keys || @extra_params
     @placement = placement
     @options = options
+    @label_overrides = (label_overrides || {}).stringify_keys
+    @extra_items = Array(extra_items)
+    @max_height = max_height
   end
 
   # [key, label] pairs, in menu order.
   def items
-    options || Period.key_options
+    (options || Period.key_options).map { |key, label| [ key, label_overrides.fetch(key, label) ] }
   end
 
   def selected_label
     # A chart that supplies its own timescales labels them itself.
     option_label = options&.to_h&.fetch(selected_key, nil)
     return option_label if option_label
+
+    override_label = label_overrides[selected_key]
+    return override_label if override_label
 
     # A custom range's own label is just "Custom", which says nothing about what
     # the chart is showing. Show the dates instead.
@@ -59,11 +65,15 @@ class UI::PeriodPicker < ApplicationComponent
     selected_key.blank? && selected.is_a?(Period)
   end
 
+  def extra_item_selected?
+    extra_items.any? { |item| item[:selected] }
+  end
+
   # The trailing custom row belongs to the full Period menu. A chart that
   # narrows the menu to its own timescales offers no custom range, so the row
   # would be a choice that chart cannot show.
   def custom_row?
-    options.nil? && custom_selected?
+    options.nil? && custom_selected? && !extra_item_selected?
   end
 
   def selected?(key)

@@ -1,4 +1,4 @@
-<%= render DS::Menu.new(variant: :button, placement: placement) do |menu| %>
+<%= render DS::Menu.new(variant: :button, placement: placement, max_height: max_height) do |menu| %>
   <% menu.with_button(
        type: "button",
        class: "inline-flex items-center gap-1.5 bg-container border border-secondary font-medium rounded-lg pl-3 pr-2 py-2 text-sm cursor-pointer text-primary hover:bg-container-inset-hover focus:outline-hidden focus:ring-0",
@@ -24,6 +24,21 @@
          selected: item_selected,
          data: { turbo_action: turbo_action_for(item_selected) }
        ) %>
+  <% end %>
+
+  <% if extra_items.any? %>
+    <% menu.with_item(variant: :divider) %>
+    <% extra_items.each do |item| %>
+      <% item_selected = item[:selected] %>
+      <% menu.with_item(
+           variant: :link,
+           text: item[:label],
+           href: item[:href],
+           frame: frame,
+           selected: item_selected,
+           data: { turbo_action: turbo_action_for(item_selected) }
+         ) %>
+    <% end %>
   <% end %>
 
   <% if custom_row? %>

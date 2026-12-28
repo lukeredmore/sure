@@ -23,15 +23,14 @@ class PagesController < ApplicationController
     "balance_sheet"      => { col_span: "single", grow: false, min_height: 0, width_toggle: true }
   }.freeze
 
-  # Number of consecutive months (ending at the selected month) shown as
-  # bars in the "money_flow" dashboard widget.
+  # Number of consecutive periods shown as bars in the "money_flow" dashboard widget.
   MONEY_FLOW_CHART_MONTHS = 6
+  MONEY_FLOW_MAX_CHART_MONTHS = 12
 
   # Query params that shape what the dashboard shows without being saved
-  # anywhere. Customize mode, the period picker and each widget's own month
-  # links and filter forms carry them along, so changing one control doesn't
-  # jump the other widgets back to their defaults.
-  DASHBOARD_VIEW_PARAMS = [ :start_date, :end_date, :money_flow_month, :spending_month, :spending_compare_months, :cashflow_month, { money_flow_account_ids: [], spending_category_ids: [], cashflow_account_ids: [] } ].freeze
+  # anywhere. Customize mode, the period picker, and each widget's filter forms
+  # carry them along, so changing one control doesn't jump the others back.
+  DASHBOARD_VIEW_PARAMS = [ :start_date, :end_date, :spending_compare_months, { money_flow_account_ids: [], spending_category_ids: [], cashflow_account_ids: [] } ].freeze
 
   # How many earlier months the spending chart can overlay.
   SPENDING_COMPARE_MONTHS = (1..5).freeze
@@ -53,6 +52,8 @@ class PagesController < ApplicationController
     @accounts = Current.user.accessible_accounts.visible.with_attached_logo
 
     @dashboard_view_params = dashboard_view_params
+    @dashboard_period_label_overrides = dashboard_period_label_overrides
+    @dashboard_budget_period_items = dashboard_budget_period_items
     @dashboard_sections, @hidden_dashboard_sections = build_dashboard_sections
     @customizing_dashboard = params[:customize].present?
     @just_hidden_section = params[:hidden_section]
@@ -192,7 +193,7 @@ class PagesController < ApplicationController
             partial: "pages/dashboard/money_flow",
             layout: section_layout("money_flow"),
             locals: {
-              money_flow_data: build_money_flow_data(dashboard_income_statement, money_flow_month_param, money_flow_account_ids_param(accounts)),
+              money_flow_data: build_money_flow_data(dashboard_income_statement, @period, money_flow_account_ids_param(accounts)),
               accounts: accounts,
               # TransactionsController's default (account_ids absent) scopes
               # to this broader set, not `accounts`, so the view needs it to
@@ -212,7 +213,7 @@ class PagesController < ApplicationController
             partial: "pages/dashboard/spending_trend",
             layout: section_layout("spending_trend"),
             locals: {
-              spending_trend_data: build_spending_trend_data(dashboard_income_statement, spending_trend_month_param, spending_trend_filter),
+              spending_trend_data: build_spending_trend_data(dashboard_income_statement, @period, spending_trend_filter),
               view_params: @dashboard_view_params
             },
             visible: @accounts.any?,
@@ -239,7 +240,7 @@ class PagesController < ApplicationController
             partial: "pages/dashboard/cashflow_donut",
             layout: section_layout("cashflow_donut"),
             locals: {
-              cashflow_data: build_cashflow_donut_data(dashboard_month_param(:cashflow_month), dashboard_account_ids_param(:cashflow_account_ids, accounts), accounts),
+              cashflow_data: build_cashflow_donut_data(@period, dashboard_account_ids_param(:cashflow_account_ids, accounts), accounts),
               accounts: accounts,
               accessible_account_ids: Current.user.accessible_accounts.pluck(:id).map(&:to_s),
               view_params: @dashboard_view_params
@@ -602,13 +603,19 @@ class PagesController < ApplicationController
     # beyond income is an "over" slice on the inflows ring. Either way both
     # rings close and the gap between them is the difference.
     #
-    # Uses the family's budget period (Budget.period_for) and account filter,
-    # independent of the dashboard period. nil account_ids means every eligible account.
-    def build_cashflow_donut_data(month, account_ids, eligible_accounts)
-      start_date, end_date = Budget.period_for(month, family: Current.family)
-      period = Period.custom(start_date: start_date, end_date: end_date)
-      statement = account_ids ? Current.family.income_statement(accounts: eligible_accounts.where(id: account_ids)) : dashboard_income_statement
-      net_totals = statement.net_category_totals(period: period)
+    # Two rings on one scale, read like a budget gauge with income as the
+    # budget: unspent income is a muted track on the outflows ring, spending
+    # beyond income is an "over" slice on the inflows ring. Either way both
+    # rings close and the gap between them is the difference.
+    #
+    # Shares the dashboard's @period and has its own account filter.
+    # nil account_ids means every eligible account.
+    def build_cashflow_donut_data(period, account_ids, eligible_accounts)
+      net_totals = if account_ids
+        Current.family.income_statement(accounts: eligible_accounts.where(id: account_ids)).net_category_totals(period: period)
+      else
+        dashboard_net_totals
+      end
 
       total_income = net_totals.total_net_income
       total_expense = net_totals.total_net_expense
@@ -635,43 +642,44 @@ class PagesController < ApplicationController
         total_expense: total_expense.to_f.round(2),
         net: net.to_f.round(2),
         currency: net_totals.currency,
-        month: start_date,
         period: period,
-        period_label: cashflow_period_label(period),
-        period_options: cashflow_period_options,
         account_ids: account_ids
       }
     end
 
-    # A widget's own budget period param, snapped to the family's budget period
-    # start and clamped to the current budget period so future dates can't be picked.
-    def dashboard_month_param(key)
-      current_start, = Budget.period_for(Date.current, family: Current.family)
-      selected_start, = Budget.period_for(Date.strptime(params[key], "%Y-%m-%d"), family: Current.family)
-      selected_start > current_start ? current_start : selected_start
-    rescue ArgumentError, TypeError
-      current_start
+    def dashboard_period_label_overrides
+      return {} unless Current.family.uses_custom_month_start?
+
+      {
+        "current_month" => t("pages.dashboard.period_picker.current_budget_month"),
+        "last_month" => t("pages.dashboard.period_picker.last_budget_month")
+      }
     end
 
-    def cashflow_period_label(period)
+    def dashboard_budget_period_items
+      current_start, = Budget.period_for(Date.current, family: Current.family)
+      anchor = Date.new(current_start.year, current_start.month, 1)
+      base_params = @dashboard_view_params.except(:start_date, :end_date)
+
+      (2..11).map do |i|
+        target = anchor << i
+        start_date = Current.family.month_start_date_for_month(target.year, target.month)
+        p_start, p_end = Budget.period_for(start_date, family: Current.family)
+        period = Period.custom(start_date: p_start, end_date: p_end)
+
+        {
+          label: budget_period_label(period),
+          href: root_path(base_params.merge(start_date: p_start.iso8601, end_date: p_end.iso8601)),
+          selected: @period.key.nil? && @period.start_date == p_start && @period.end_date == p_end
+        }
+      end
+    end
+
+    def budget_period_label(period)
       if Current.family.uses_custom_month_start?
         period.label_range
       else
         I18n.l(period.start_date, format: :month_year).capitalize
-      end
-    end
-
-    def cashflow_period_options
-      current_start, = Budget.period_for(Date.current, family: Current.family)
-      anchor = Date.new(current_start.year, current_start.month, 1)
-
-      (0..11).map do |i|
-        target = anchor << i
-        start_date = Current.family.month_start_date_for_month(target.year, target.month)
-        period_start, period_end = Budget.period_for(start_date, family: Current.family)
-        period = Period.custom(start_date: period_start, end_date: period_end)
-
-        { date: period_start, label: cashflow_period_label(period) }
       end
     end
 
@@ -719,33 +727,12 @@ class PagesController < ApplicationController
       }
     end
 
-    def money_flow_month_param
-      current_month = Date.current.beginning_of_month
-      month = Date.strptime(params[:money_flow_month], "%Y-%m-%d").beginning_of_month
-      # Clamp future months: build_money_flow_data caps each bar's end_date at
-      # Date.current, which would otherwise be earlier than a future month's
-      # start_date and blow up Period.custom's date-range validation.
-      month > current_month ? current_month : month
-    rescue ArgumentError, TypeError
-      current_month
-    end
-
     # nil means "all accessible accounts" (the widget's default, unfiltered state)
     def money_flow_account_ids_param(eligible_accounts)
       ids = Array(params[:money_flow_account_ids]).reject(&:blank?)
       eligible_ids = eligible_accounts.map { |a| a.id.to_s }
       ids &= eligible_ids
       ids.presence
-    end
-
-    def spending_trend_month_param
-      current_month = Date.current.beginning_of_month
-      month = Date.strptime(params[:spending_month], "%Y-%m-%d").beginning_of_month
-      # Same clamp as money_flow: a future month's period would end before it
-      # starts once capped at Date.current, which Period.custom rejects.
-      month > current_month ? current_month : month
-    rescue ArgumentError, TypeError
-      current_month
     end
 
     # Earlier months overlaid on the chart; anything outside the offered range
@@ -767,17 +754,21 @@ class PagesController < ApplicationController
       ids.presence
     end
 
-    # The selected month (capped at today while it's in progress) followed by
-    # the full months before it that the chart overlays, newest first; the
-    # first of those is the month the header compares against. Memoized: the
-    # filter and the widget both need them.
-    def spending_trend_periods(selected_month)
-      month_start = selected_month.beginning_of_month
-      (@spending_trend_periods ||= {})[month_start] ||= begin
-        current_period = Period.custom(start_date: month_start, end_date: [ month_start.end_of_month, Date.current ].min)
+    # The budget period containing `@period.end_date` (capped at today while in
+    # progress) followed by the prior budget periods overlaid on the chart,
+    # newest first. Memoized: the filter and the widget both need them.
+    def spending_trend_periods(period)
+      anchor_date = [ period.end_date, Date.current ].min
+      budget_start, budget_end = Budget.period_for(anchor_date, family: Current.family)
+
+      (@spending_trend_periods ||= {})[budget_start] ||= begin
+        current_period = Period.custom(start_date: budget_start, end_date: [ budget_end, Date.current ].min)
+        anchor = Date.new(budget_start.year, budget_start.month, 1)
         comparison_periods = (1..spending_trend_compare_months_param).map do |i|
-          comparison_month_start = (month_start - i.months).beginning_of_month
-          Period.custom(start_date: comparison_month_start, end_date: comparison_month_start.end_of_month)
+          target = anchor << i
+          c_start = Current.family.month_start_date_for_month(target.year, target.month)
+          p_start, p_end = Budget.period_for(c_start, family: Current.family)
+          Period.custom(start_date: p_start, end_date: p_end)
         end
         [ current_period, *comparison_periods ]
       end
@@ -788,52 +779,42 @@ class PagesController < ApplicationController
     def spending_trend_filter
       @spending_trend_filter ||= IncomeStatement::ExpenseCategoryFilter.new(
         dashboard_income_statement,
-        periods: spending_trend_periods(spending_trend_month_param),
+        periods: spending_trend_periods(@period),
         category_ids: spending_trend_category_ids_param
       )
     end
 
-    # Cumulative daily spending for the selected month (capped at today while
-    # the month is in progress) against each compared month's full curve, so
-    # the lines share one day-of-month axis. The header compares only the
-    # previous month, over the same number of elapsed days; only the chart
-    # draws compared months out to their final day.
-    #
-    # The category filter (an IncomeStatement::ExpenseCategoryFilter) narrows
-    # every month to the same categories, so the comparison stays
-    # like-for-like.
-    def build_spending_trend_data(income_statement, selected_month, category_filter)
-      month_start = selected_month.beginning_of_month
-      month_end = month_start.end_of_month
-      current_period, *comparison_periods = spending_trend_periods(month_start)
+    # Cumulative daily spending for the budget period containing `@period.end_date`
+    # (capped at today while in progress) against each compared budget period's
+    # full curve, sharing a day-of-period axis.
+    def build_spending_trend_data(income_statement, period, category_filter)
+      anchor_date = [ period.end_date, Date.current ].min
+      budget_start, budget_end = Budget.period_for(anchor_date, family: Current.family)
+      full_budget_period = Period.custom(start_date: budget_start, end_date: budget_end)
+      current_period, *comparison_periods = spending_trend_periods(period)
       previous_period = comparison_periods.first
-      previous_month_start = previous_period.start_date
       category_ids = category_filter.category_ids
 
-      cumulative_series = ->(period) do
-        daily = income_statement.daily_expense_series(period: period, category_ids: category_ids).index_by(&:date)
-        cumulative_spending_series(period, daily)
+      cumulative_series = ->(p) do
+        daily = income_statement.daily_expense_series(period: p, category_ids: category_ids).index_by(&:date)
+        cumulative_spending_series(p, daily)
       end
 
-      # The selected month always owns the axis: when a compared month is
-      # longer, its extra days fold into the final visible point so the curve
-      # still ends at the full-month total without the axis rolling into
-      # that month's dates (e.g. a September view ends at "Sep 30", not
-      # "Aug 31").
-      axis_days = month_end.day
+      axis_days = full_budget_period.days
 
       current_series = cumulative_series.call(current_period)
-      comparison_series = comparison_periods.map { |period| cumulative_series.call(period) }
+      comparison_series = comparison_periods.map { |comp_period| cumulative_series.call(comp_period) }
       previous_header_series = comparison_series.first
-      comparisons = comparison_periods.zip(comparison_series).map do |period, series|
+      comparisons = comparison_periods.zip(comparison_series).map do |comp_period, series|
         {
-          label: I18n.l(period.start_date, format: :month_year).capitalize,
+          label: budget_period_label(comp_period),
           series: fold_extra_days(series, axis_days)
         }
       end
 
       current_total = current_series.last&.fetch(:value) || 0
-      comparison_days = if month_start == Date.current.beginning_of_month
+      current_budget_start, = Budget.period_for(Date.current, family: Current.family)
+      comparison_days = if budget_start == current_budget_start
         [ current_series.size, previous_header_series.size ].min
       else
         previous_header_series.size
@@ -842,21 +823,20 @@ class PagesController < ApplicationController
       previous_comparison_day = comparison_days if comparison_days.positive? && comparison_days < previous_header_series.size
       currency = income_statement.family.currency
 
-
       {
-        month: month_start,
         current_period: current_period,
         previous_period: previous_period,
         days: axis_days,
-        current_days: month_end.day,
-        axis_labels: spending_trend_axis_labels(month_start, axis_days),
+        current_days: axis_days,
+        axis_labels: spending_trend_axis_labels(budget_start, axis_days),
         current: current_series,
         comparisons: comparisons,
         compare_months: comparisons.size,
         current_total: Money.new(current_total, currency),
         previous_total: Money.new(previous_total, currency),
         delta: Money.new(current_total - previous_total, currency),
-        previous_label: I18n.l(previous_month_start, format: :month_year).capitalize,
+        current_label: budget_period_label(full_budget_period),
+        previous_label: budget_period_label(previous_period),
         previous_comparison_day: previous_comparison_day,
         date_range_short: spending_trend_compact_date_range(current_period),
         category_options: category_filter.options,
@@ -865,8 +845,7 @@ class PagesController < ApplicationController
       }
     end
 
-    # Compact range for narrow viewports ("Sep 01 - 6, 2026"). The period
-    # never spans months, so the end date only needs its day.
+    # Compact range for narrow viewports.
     def spending_trend_compact_date_range(period)
       date_range = period.date_range
 
@@ -874,11 +853,13 @@ class PagesController < ApplicationController
         t("pages.dashboard.spending_trend.date_range_short_single",
           date: I18n.l(date_range.begin, format: :short),
           year: date_range.end.year)
-      else
+      elsif date_range.begin.year == date_range.end.year && date_range.begin.month == date_range.end.month
         t("pages.dashboard.spending_trend.date_range_short",
           start_date: I18n.l(date_range.begin, format: :short),
           end_day: date_range.end.day,
           year: date_range.end.year)
+      else
+        period.label_range
       end
     end
 
@@ -923,48 +904,73 @@ class PagesController < ApplicationController
       end
     end
 
-    def build_money_flow_data(income_statement, selected_month, account_ids)
-      months = (MONEY_FLOW_CHART_MONTHS - 1).downto(0).map { |i| selected_month - i.months }
+    def build_money_flow_data(income_statement, period, account_ids)
+      selected_totals = income_statement.totals_for(period, account_ids: account_ids)
+      bar_periods = money_flow_bar_periods(period)
+      custom_month = Current.family.uses_custom_month_start?
 
-      # Cap at today so an in-progress month (most commonly the current one)
-      # doesn't report totals for its not-yet-arrived days.
-      selected_end_date = [ selected_month.end_of_month, Date.current ].min
-      selected_period = Period.custom(start_date: selected_month, end_date: selected_end_date)
-      selected_totals = income_statement.totals_for(selected_period, account_ids: account_ids)
+      monthly_totals = unless custom_month
+        chart_period = Period.custom(start_date: bar_periods.first.start_date, end_date: [ bar_periods.last.end_date, Date.current ].min)
+        income_statement.monthly_income_expense_totals(period: chart_period, account_ids: account_ids)
+      end
 
-      # One grouped query for every bar rather than a totals query per month.
-      chart_period = Period.custom(start_date: months.first, end_date: selected_end_date)
-      monthly_totals = income_statement.monthly_income_expense_totals(period: chart_period, account_ids: account_ids)
-
-      bars = months.map do |month_start|
-        end_date = [ month_start.end_of_month, Date.current ].min
-        totals = monthly_totals.fetch(month_start, {})
+      bars = bar_periods.map do |bar_period|
+        if custom_month
+          bar_totals = bar_period == period ? selected_totals : income_statement.totals_for(bar_period, account_ids: account_ids)
+          income_val = bar_totals.income_money.amount
+          expense_val = bar_totals.expense_money.amount
+        else
+          totals = monthly_totals.fetch(bar_period.start_date, {})
+          income_val = totals.fetch(:income, 0)
+          expense_val = totals.fetch(:expense, 0)
+        end
 
         {
-          date: month_start,
-          label: I18n.l(month_start, format: :short_month_year),
-          # Fallback for the axis when the full label does not fit its band.
-          # `short_month_year` is only short in some locales — "Mar 2026" in
-          # English, but "Mar de 2026" in ca/es/pt, which is wide enough to
-          # collide with its neighbours on a phone. The bar chart measures the
-          # rendered labels and drops to this when they overlap.
-          short_label: I18n.l(month_start, format: "%b"),
-          income: totals.fetch(:income, 0).to_f.round(2),
-          expense: totals.fetch(:expense, 0).to_f.round(2),
-          highlighted: month_start == selected_month,
-          partial: end_date < month_start.end_of_month
+          date: bar_period.start_date,
+          label: custom_month ? bar_period.label_range : I18n.l(bar_period.start_date, format: :short_month_year),
+          short_label: custom_month ? I18n.l(bar_period.start_date, format: :short) : I18n.l(bar_period.start_date, format: "%b"),
+          income: income_val.to_f.round(2),
+          expense: expense_val.to_f.round(2),
+          highlighted: bar_period.start_date <= period.end_date && bar_period.end_date >= period.start_date,
+          partial: bar_period.end_date > Date.current
         }
       end
 
       {
         bars: bars,
-        period: selected_period,
-        month: selected_month,
+        period: period,
+        summary_label: money_flow_summary_label(period),
         income: selected_totals.income_money,
         expense: selected_totals.expense_money,
         balance: selected_totals.income_money - selected_totals.expense_money,
         account_ids: account_ids
       }
+    end
+
+    def money_flow_bar_periods(period)
+      end_anchor_date = [ period.end_date, Date.current ].min
+      end_start, = Budget.period_for(end_anchor_date, family: Current.family)
+      start_start, = Budget.period_for([ period.start_date, end_anchor_date ].min, family: Current.family)
+      span = (end_start.year * 12 + end_start.month) - (start_start.year * 12 + start_start.month) + 1
+      bar_count = span.clamp(MONEY_FLOW_CHART_MONTHS, MONEY_FLOW_MAX_CHART_MONTHS)
+      anchor = Date.new(end_start.year, end_start.month, 1)
+
+      (bar_count - 1).downto(0).map do |i|
+        target = anchor << i
+        start_date = Current.family.month_start_date_for_month(target.year, target.month)
+        p_start, p_end = Budget.period_for(start_date, family: Current.family)
+        Period.custom(start_date: p_start, end_date: p_end)
+      end
+    end
+
+    def money_flow_summary_label(period)
+      if period.key.in?(%w[current_month last_month])
+        budget_period_label(period)
+      elsif period.key.present?
+        period.label
+      else
+        period.label_range
+      end
     end
 
     def ensure_intro_guest!

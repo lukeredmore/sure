@@ -83,6 +83,8 @@ export default class extends Controller {
     const doc = new DOMParser().parseFromString(html, "text/html");
     this.#refreshCsrfToken(doc);
 
+    if (document.querySelector("dialog[open]")) return;
+
     const active = document.activeElement;
     if (active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) && this.element.contains(active)) {
       return;
@@ -91,6 +93,7 @@ export default class extends Controller {
     const currentMain = document.getElementById("main");
     const freshMain = doc.getElementById("main");
     if (!currentMain || !freshMain) return;
+    if (currentMain.innerHTML === freshMain.innerHTML) return;
 
     const scrollTop = currentMain.scrollTop;
     currentMain.innerHTML = freshMain.innerHTML;

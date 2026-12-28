@@ -71,15 +71,19 @@ Turbo.StreamActions.redirect = function () {
   Turbo.visit(this.target, { action: "replace" });
 };
 
-// Register service worker for PWA offline support
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/service-worker')
-      .then(registration => {
-        console.log('Service Worker registered with scope:', registration.scope);
+// Register service worker for PWA offline and SWR support
+if (
+  "serviceWorker" in navigator &&
+  document.querySelector('meta[name="swr-cache"]')?.content !== "disabled"
+) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker
+      .register("/service-worker")
+      .then((registration) => {
+        console.log("Service Worker registered with scope:", registration.scope);
       })
-      .catch(error => {
-        console.log('Service Worker registration failed:', error);
+      .catch((error) => {
+        console.log("Service Worker registration failed:", error);
       });
   });
 }

@@ -80,6 +80,7 @@ end %>
         </button>
         <%= render "users/user_menu", user: Current.user, placement: "bottom-end", offset: 12, intro_mode: intro_mode %>
       </div>
+      <div class="swr-progress" aria-hidden="true"></div>
     </nav>
 
     <%# DESKTOP - Left navbar %>
@@ -192,6 +193,7 @@ end %>
               <%= icon("panel-right", as_button: true, data: { action: "app-layout#toggleRightSidebar" }) %>
             <% end %>
           </div>
+          <div class="swr-progress" aria-hidden="true"></div>
         </div>
       <% end %>
 

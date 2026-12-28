@@ -194,4 +194,36 @@ class UI::PeriodPickerTest < ViewComponent::TestCase
     assert_equal LOAN_OPTIONS.size, page.all("a[role='menuitemradio']").size
     assert_no_selector "a[href*='start_date=']"
   end
+
+  test "label_overrides rename matching period items and trigger while leaving others intact" do
+    render_inline(UI::PeriodPicker.new(
+      selected: "current_month",
+      url: "/",
+      label_overrides: { "current_month" => "Budget Month", "last_month" => "Last Budget Month" }
+    ))
+
+    assert_selector "button[aria-label='Time period: Budget Month']"
+    assert_selector "a[role='menuitemradio'][href*='period=current_month']", text: "Budget Month"
+    assert_selector "a[role='menuitemradio'][href*='period=last_month']", text: "Last Budget Month"
+    assert_selector "a[role='menuitemradio'][href*='period=last_30_days']", text: Period.from_key("last_30_days").label_short
+  end
+
+  test "extra_items render after a divider and suppress the trailing custom row when selected" do
+    custom_period = Period.custom(start_date: Date.new(2026, 10, 15), end_date: Date.new(2026, 11, 14))
+    extra_items = [
+      { label: "Oct 15 – Nov 14", href: "/?start_date=2026-10-15&end_date=2026-11-14", selected: true },
+      { label: "Sep 15 – Oct 14", href: "/?start_date=2026-09-15&end_date=2026-10-14", selected: false }
+    ]
+
+    render_inline(UI::PeriodPicker.new(selected: custom_period, url: "/", extra_items: extra_items))
+
+    assert_selector "div[role='separator']"
+    links = page.all("a[role='menuitemradio']")
+    assert_equal Period.all.size + 2, links.size
+    checked = page.all("a[role='menuitemradio'][aria-checked='true']")
+    assert_equal 1, checked.size
+    assert_equal "Oct 15 – Nov 14", checked.first.text.strip
+    assert_equal "replace", checked.first["data-turbo-action"]
+    assert_no_selector "a[role='menuitemradio']", text: "Custom"
+  end
 end

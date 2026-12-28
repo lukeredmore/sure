@@ -22,6 +22,7 @@ export default class extends Controller {
 
   clearStale() {
     delete document.documentElement.dataset.swrStale;
+    document.getElementById("main")?.removeAttribute("aria-busy");
   }
 
   onSubmit(event) {
@@ -51,6 +52,7 @@ export default class extends Controller {
 
     if (data.type === "SWR_STALE") {
       document.documentElement.dataset.swrStale = "true";
+      document.getElementById("main")?.setAttribute("aria-busy", "true");
       return;
     }
 

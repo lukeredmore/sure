@@ -236,6 +236,89 @@
   margin-top: env(safe-area-inset-top);
 }
 
+/* Stale-While-Revalidate (Option B): 2px hairline progress bar + dimmed/shimmering amounts */
+.swr-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  background-color: var(--color-tertiary);
+  transition: opacity 200ms ease;
+}
+
+.swr-progress::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -45%;
+  width: 45%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--color-info), transparent);
+}
+
+html[data-swr-stale="true"] .swr-progress {
+  opacity: 1;
+}
+
+html[data-swr-stale="true"] .swr-progress::after {
+  animation: swr-hairline 1.4s ease-in-out infinite;
+}
+
+html[data-swr-stale="true"] :is(.privacy-sensitive, .tabular-nums):not(input, textarea, select, button) {
+  opacity: 0.52;
+  transition: opacity 200ms ease;
+}
+
+/* Text shimmer only on leaf numeric elements so SVG charts and nested icons stay intact */
+html:not(.privacy-mode)[data-swr-stale="true"] :is(.privacy-sensitive, .tabular-nums):not(input, textarea, select, button, :has(*)) {
+  opacity: 1;
+  background-image: linear-gradient(
+    110deg,
+    color-mix(in oklab, var(--utility-text-primary) 40%, transparent) 25%,
+    color-mix(in oklab, var(--utility-text-primary) 92%, transparent) 50%,
+    color-mix(in oklab, var(--utility-text-primary) 40%, transparent) 75%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: swr-shimmer 1.6s linear infinite;
+}
+
+@keyframes swr-hairline {
+  0% { left: -45%; }
+  100% { left: 100%; }
+}
+
+@keyframes swr-shimmer {
+  0% { background-position: 120% 0; }
+  100% { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-swr-stale="true"] .swr-progress::after {
+    animation: none;
+    left: 0;
+    width: 100%;
+    background: var(--color-info);
+    opacity: 0.45;
+  }
+
+  html:not(.privacy-mode)[data-swr-stale="true"] :is(.privacy-sensitive, .tabular-nums):not(input, textarea, select, button, :has(*)) {
+    animation: none;
+    background-image: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    color: inherit;
+    opacity: 0.52;
+  }
+}
+
 .table-divider {
   position: relative;
 }

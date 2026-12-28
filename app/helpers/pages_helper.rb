@@ -36,6 +36,25 @@ module PagesHelper
     ]
   end
 
+  def dashboard_balance_sheet_cache_key(family:, balance_sheet:)
+    acc_count, acc_max_at = Current.user.accessible_accounts.visible.pick(Arel.sql("count(*)"), Arel.sql("max(accounts.updated_at)"))
+    [
+      "dashboard_balance_sheet_v1",
+      ENV["BUILD_COMMIT_SHA"].presence || (@app_version ||= Sure.version.to_s),
+      family.build_cache_key("dash_balance_sheet", invalidate_on_data_updates: true),
+      Current.user&.id,
+      Current.account_share_version,
+      Current.user&.always_expanded_account_groups&.sort,
+      balance_sheet.syncing?,
+      I18n.locale,
+      family.currency,
+      family.date_format,
+      ExchangeRate::CONVERSION_CACHE_VERSION,
+      ExchangeRate.updated_at_version,
+      "#{acc_count}-#{acc_max_at&.to_f}"
+    ]
+  end
+
   private
     def dashboard_family_transfers_version(family)
       leg_ids = family.entries.where(entryable_type: "Transaction").select(:entryable_id)

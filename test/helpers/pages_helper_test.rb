@@ -38,4 +38,17 @@ class PagesHelperTest < ActionView::TestCase
     ExchangeRate.create!(from_currency: "CHF", to_currency: "USD", date: Date.current, rate: 1.1)
     assert_not_equal base, dashboard_net_worth_chart_cache_key(family: @family, balance_sheet: balance_sheet, period: Period.last_30_days)
   end
+
+  test "dashboard_balance_sheet_cache_key changes with account updates and always-expanded groups" do
+    balance_sheet = @family.balance_sheet
+    balance_sheet.stubs(:syncing?).returns(false)
+    base = dashboard_balance_sheet_cache_key(family: @family, balance_sheet: balance_sheet)
+
+    @user.update!(always_expanded_account_groups: [ "depository" ])
+    after_pref = dashboard_balance_sheet_cache_key(family: @family, balance_sheet: balance_sheet)
+    assert_not_equal base, after_pref
+
+    @family.accounts.visible.first!.touch
+    assert_not_equal after_pref, dashboard_balance_sheet_cache_key(family: @family, balance_sheet: balance_sheet)
+  end
 end

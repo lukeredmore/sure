@@ -1,5 +1,6 @@
 <head>
   <title><%= content_for(:title) || product_name %></title>
+  <%= render "layouts/dark_mode_check" %>
 
   <%= csrf_meta_tags %>
   <%= csp_meta_tag %>
@@ -60,7 +61,6 @@
     })();
   </script>
   <%= javascript_importmap_tags %>
-  <%= render "layouts/dark_mode_check" %>
   <%= render "layouts/privacy_mode_check" %>
   <%= turbo_refreshes_with method: :morph, scroll: :preserve %>
   <meta name="turbo-prefetch" content="false">

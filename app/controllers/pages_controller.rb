@@ -42,6 +42,32 @@ class PagesController < ApplicationController
   skip_authentication only: %i[redis_configuration_error privacy terms]
   before_action :ensure_intro_guest!, only: :intro
 
+  def self.warm_dashboard_cache(user:)
+    return false if user.ui_layout_intro?
+
+    controller = new
+    request = ActionDispatch::Request.new(Rack::MockRequest.env_for("/", "rack.session" => {}))
+    request.routes = _routes
+    controller.set_request!(request)
+    controller.set_response!(make_response!(request))
+
+    Current.reset
+    Current.session = Session.new(user: user)
+    controller.send(:switch_locale) do
+      controller.send(:switch_timezone) do
+        controller.send(:set_period)
+        controller.send(:dashboard)
+        controller.render_to_string(:dashboard, layout: false, formats: [ :html ])
+        AccountableSparkline.scope.distinct.pluck(:accountable_type).each do |type|
+          AccountableSparkline.new(Accountable.from_type(type)).series
+        end
+      end
+    end
+    true
+  ensure
+    Current.reset
+  end
+
   def dashboard
     if Current.user&.ui_layout_intro?
       redirect_to chats_path and return
@@ -221,7 +247,10 @@ class PagesController < ApplicationController
           }
         },
         "outflows_donut" => -> {
-          outflows_data = build_outflows_donut_data(dashboard_net_totals)
+          outflows_data = Rails.cache.fetch(
+            [ *dashboard_income_cache_base_key, "outflows_donut", @period.start_date, @period.end_date ],
+            expires_in: 12.hours
+          ) { build_outflows_donut_data(dashboard_net_totals) }
           {
             key: "outflows_donut",
             title: "pages.dashboard.outflows_donut.title",
@@ -316,14 +345,44 @@ class PagesController < ApplicationController
       @dashboard_net_totals ||= dashboard_income_statement.net_category_totals(period: @period)
     end
 
+    def dashboard_income_cache_base_key
+      @dashboard_income_cache_base_key ||= begin
+        family = Current.family
+        cat_count, cat_max = family.categories.pick(Arel.sql("count(*)"), Arel.sql("max(categories.updated_at)"))
+        leg_ids = family.entries.where(entryable_type: "Transaction").select(:entryable_id)
+        tr_count, tr_max = Transfer
+          .where(inflow_transaction_id: leg_ids)
+          .or(Transfer.where(outflow_transaction_id: leg_ids))
+          .pick(Arel.sql("count(*)"), Arel.sql("max(transfers.updated_at)"))
+        [
+          "dashboard_income_v1",
+          family.build_cache_key("dash_inc", invalidate_on_data_updates: true),
+          family.entries_cache_version,
+          "#{cat_count}-#{cat_max&.to_f}",
+          "#{tr_count}-#{tr_max&.to_f}",
+          Current.user&.id,
+          Current.account_share_version,
+          I18n.locale,
+          family.date_format,
+          ExchangeRate::CONVERSION_CACHE_VERSION,
+          ExchangeRate.updated_at_version
+        ]
+      end
+    end
+
     def cashflow_sankey_data
-      build_cashflow_sankey_data(
-        dashboard_net_totals,
-        dashboard_income_statement.income_totals(period: @period),
-        dashboard_income_statement.expense_totals(period: @period),
-        Current.family.currency,
-        invested_total: dashboard_income_statement.invested_total(period: @period)
-      )
+      Rails.cache.fetch(
+        [ *dashboard_income_cache_base_key, "cashflow_sankey", @period.start_date, @period.end_date ],
+        expires_in: 12.hours
+      ) do
+        build_cashflow_sankey_data(
+          dashboard_net_totals,
+          dashboard_income_statement.income_totals(period: @period),
+          dashboard_income_statement.expense_totals(period: @period),
+          Current.family.currency,
+          invested_total: dashboard_income_statement.invested_total(period: @period)
+        )
+      end
     end
 
     # Preview-gated, and omitted from the section list entirely rather than
@@ -611,40 +670,43 @@ class PagesController < ApplicationController
     # Shares the dashboard's @period and has its own account filter.
     # nil account_ids means every eligible account.
     def build_cashflow_donut_data(period, account_ids, eligible_accounts)
-      net_totals = if account_ids
-        Current.family.income_statement(accounts: eligible_accounts.where(id: account_ids)).net_category_totals(period: period)
-      else
-        dashboard_net_totals
+      cache_key = [ *dashboard_income_cache_base_key, "cashflow_donut", period.start_date, period.end_date, account_ids&.sort, Date.current ]
+      Rails.cache.fetch(cache_key, expires_in: 12.hours) do
+        net_totals = if account_ids
+          Current.family.income_statement(accounts: eligible_accounts.where(id: account_ids)).net_category_totals(period: period)
+        else
+          dashboard_net_totals
+        end
+
+        total_income = net_totals.total_net_income
+        total_expense = net_totals.total_net_expense
+        net = total_income - total_expense
+        ring_total = [ total_income, total_expense ].max
+
+        inflows = cashflow_donut_segments(net_totals.net_income_categories, "income", ring_total)
+        outflows = cashflow_donut_segments(net_totals.net_expense_categories, "expense", ring_total)
+        has_categories = inflows.any? || outflows.any?
+
+        # "unused"/"overage" are the donut controller's special segment ids:
+        # colours pass through untouched, unused sorts last and overage first.
+        if net.positive?
+          outflows << cashflow_donut_balance_segment("unused", t("pages.dashboard.cashflow_donut.left"), net, ring_total, "var(--budget-unused-fill)", "piggy-bank", net_totals.currency)
+        elsif net.negative?
+          inflows << cashflow_donut_balance_segment("overage", t("pages.dashboard.cashflow_donut.over"), net.abs, ring_total, "var(--color-destructive)", "trending-down", net_totals.currency)
+        end
+
+        {
+          inflows: inflows,
+          outflows: outflows,
+          has_categories: has_categories,
+          total_income: total_income.to_f.round(2),
+          total_expense: total_expense.to_f.round(2),
+          net: net.to_f.round(2),
+          currency: net_totals.currency,
+          period: period,
+          account_ids: account_ids
+        }
       end
-
-      total_income = net_totals.total_net_income
-      total_expense = net_totals.total_net_expense
-      net = total_income - total_expense
-      ring_total = [ total_income, total_expense ].max
-
-      inflows = cashflow_donut_segments(net_totals.net_income_categories, "income", ring_total)
-      outflows = cashflow_donut_segments(net_totals.net_expense_categories, "expense", ring_total)
-      has_categories = inflows.any? || outflows.any?
-
-      # "unused"/"overage" are the donut controller's special segment ids:
-      # colours pass through untouched, unused sorts last and overage first.
-      if net.positive?
-        outflows << cashflow_donut_balance_segment("unused", t("pages.dashboard.cashflow_donut.left"), net, ring_total, "var(--budget-unused-fill)", "piggy-bank", net_totals.currency)
-      elsif net.negative?
-        inflows << cashflow_donut_balance_segment("overage", t("pages.dashboard.cashflow_donut.over"), net.abs, ring_total, "var(--color-destructive)", "trending-down", net_totals.currency)
-      end
-
-      {
-        inflows: inflows,
-        outflows: outflows,
-        has_categories: has_categories,
-        total_income: total_income.to_f.round(2),
-        total_expense: total_expense.to_f.round(2),
-        net: net.to_f.round(2),
-        currency: net_totals.currency,
-        period: period,
-        account_ids: account_ids
-      }
     end
 
     def dashboard_period_label_overrides
@@ -788,61 +850,76 @@ class PagesController < ApplicationController
     # (capped at today while in progress) against each compared budget period's
     # full curve, sharing a day-of-period axis.
     def build_spending_trend_data(income_statement, period, category_filter)
-      anchor_date = [ period.end_date, Date.current ].min
-      budget_start, budget_end = Budget.period_for(anchor_date, family: Current.family)
-      full_budget_period = Period.custom(start_date: budget_start, end_date: budget_end)
-      current_period, *comparison_periods = spending_trend_periods(period)
-      previous_period = comparison_periods.first
       category_ids = category_filter.category_ids
+      cache_key = [
+        *dashboard_income_cache_base_key,
+        "spending_trend",
+        period.start_date,
+        period.end_date,
+        spending_trend_compare_months_param,
+        category_ids&.sort,
+        Date.current
+      ]
 
-      cumulative_series = ->(p) do
-        daily = income_statement.daily_expense_series(period: p, category_ids: category_ids).index_by(&:date)
-        cumulative_spending_series(p, daily)
-      end
+      cached = Rails.cache.fetch(cache_key, expires_in: 12.hours) do
+        anchor_date = [ period.end_date, Date.current ].min
+        budget_start, budget_end = Budget.period_for(anchor_date, family: Current.family)
+        full_budget_period = Period.custom(start_date: budget_start, end_date: budget_end)
+        current_period, *comparison_periods = spending_trend_periods(period)
+        previous_period = comparison_periods.first
 
-      axis_days = full_budget_period.days
+        cumulative_series = ->(p) do
+          daily = income_statement.daily_expense_series(period: p, category_ids: category_ids).index_by(&:date)
+          cumulative_spending_series(p, daily)
+        end
 
-      current_series = cumulative_series.call(current_period)
-      comparison_series = comparison_periods.map { |comp_period| cumulative_series.call(comp_period) }
-      previous_header_series = comparison_series.first
-      comparisons = comparison_periods.zip(comparison_series).map do |comp_period, series|
+        axis_days = full_budget_period.days
+
+        current_series = cumulative_series.call(current_period)
+        comparison_series = comparison_periods.map { |comp_period| cumulative_series.call(comp_period) }
+        previous_header_series = comparison_series.first
+        comparisons = comparison_periods.zip(comparison_series).map do |comp_period, series|
+          {
+            label: budget_period_label(comp_period),
+            series: fold_extra_days(series, axis_days)
+          }
+        end
+
+        current_total = current_series.last&.fetch(:value) || 0
+        current_budget_start, = Budget.period_for(Date.current, family: Current.family)
+        comparison_days = if budget_start == current_budget_start
+          [ current_series.size, previous_header_series.size ].min
+        else
+          previous_header_series.size
+        end
+        previous_total = comparison_days.positive? ? previous_header_series[comparison_days - 1][:value] : 0
+        previous_comparison_day = comparison_days if comparison_days.positive? && comparison_days < previous_header_series.size
+        currency = income_statement.family.currency
+
         {
-          label: budget_period_label(comp_period),
-          series: fold_extra_days(series, axis_days)
+          current_period: current_period,
+          previous_period: previous_period,
+          days: axis_days,
+          current_days: axis_days,
+          axis_labels: spending_trend_axis_labels(budget_start, axis_days),
+          current: current_series,
+          comparisons: comparisons,
+          compare_months: comparisons.size,
+          current_total: Money.new(current_total, currency),
+          previous_total: Money.new(previous_total, currency),
+          delta: Money.new(current_total - previous_total, currency),
+          current_label: budget_period_label(full_budget_period),
+          previous_label: budget_period_label(previous_period),
+          previous_comparison_day: previous_comparison_day,
+          date_range_short: spending_trend_compact_date_range(current_period)
         }
       end
 
-      current_total = current_series.last&.fetch(:value) || 0
-      current_budget_start, = Budget.period_for(Date.current, family: Current.family)
-      comparison_days = if budget_start == current_budget_start
-        [ current_series.size, previous_header_series.size ].min
-      else
-        previous_header_series.size
-      end
-      previous_total = comparison_days.positive? ? previous_header_series[comparison_days - 1][:value] : 0
-      previous_comparison_day = comparison_days if comparison_days.positive? && comparison_days < previous_header_series.size
-      currency = income_statement.family.currency
-
-      {
-        current_period: current_period,
-        previous_period: previous_period,
-        days: axis_days,
-        current_days: axis_days,
-        axis_labels: spending_trend_axis_labels(budget_start, axis_days),
-        current: current_series,
-        comparisons: comparisons,
-        compare_months: comparisons.size,
-        current_total: Money.new(current_total, currency),
-        previous_total: Money.new(previous_total, currency),
-        delta: Money.new(current_total - previous_total, currency),
-        current_label: budget_period_label(full_budget_period),
-        previous_label: budget_period_label(previous_period),
-        previous_comparison_day: previous_comparison_day,
-        date_range_short: spending_trend_compact_date_range(current_period),
+      cached.merge(
         category_options: category_filter.options,
         selected_category_count: category_filter.selected_count,
         category_ids: category_ids
-      }
+      )
     end
 
     # Compact range for narrow viewports.
@@ -905,46 +982,49 @@ class PagesController < ApplicationController
     end
 
     def build_money_flow_data(income_statement, period, account_ids)
-      selected_totals = income_statement.totals_for(period, account_ids: account_ids)
-      bar_periods = money_flow_bar_periods(period)
-      custom_month = Current.family.uses_custom_month_start?
+      cache_key = [ *dashboard_income_cache_base_key, "money_flow", period.key, period.start_date, period.end_date, account_ids&.sort, Date.current ]
+      Rails.cache.fetch(cache_key, expires_in: 12.hours) do
+        selected_totals = income_statement.totals_for(period, account_ids: account_ids)
+        bar_periods = money_flow_bar_periods(period)
+        custom_month = Current.family.uses_custom_month_start?
 
-      monthly_totals = unless custom_month
-        chart_period = Period.custom(start_date: bar_periods.first.start_date, end_date: [ bar_periods.last.end_date, Date.current ].min)
-        income_statement.monthly_income_expense_totals(period: chart_period, account_ids: account_ids)
-      end
+        monthly_totals = unless custom_month
+          chart_period = Period.custom(start_date: bar_periods.first.start_date, end_date: [ bar_periods.last.end_date, Date.current ].min)
+          income_statement.monthly_income_expense_totals(period: chart_period, account_ids: account_ids)
+        end
 
-      bars = bar_periods.map do |bar_period|
-        if custom_month
-          bar_totals = bar_period == period ? selected_totals : income_statement.totals_for(bar_period, account_ids: account_ids)
-          income_val = bar_totals.income_money.amount
-          expense_val = bar_totals.expense_money.amount
-        else
-          totals = monthly_totals.fetch(bar_period.start_date, {})
-          income_val = totals.fetch(:income, 0)
-          expense_val = totals.fetch(:expense, 0)
+        bars = bar_periods.map do |bar_period|
+          if custom_month
+            bar_totals = bar_period == period ? selected_totals : income_statement.totals_for(bar_period, account_ids: account_ids)
+            income_val = bar_totals.income_money.amount
+            expense_val = bar_totals.expense_money.amount
+          else
+            totals = monthly_totals.fetch(bar_period.start_date, {})
+            income_val = totals.fetch(:income, 0)
+            expense_val = totals.fetch(:expense, 0)
+          end
+
+          {
+            date: bar_period.start_date,
+            label: custom_month ? bar_period.label_range : I18n.l(bar_period.start_date, format: :short_month_year),
+            short_label: custom_month ? I18n.l(bar_period.start_date, format: :short) : I18n.l(bar_period.start_date, format: "%b"),
+            income: income_val.to_f.round(2),
+            expense: expense_val.to_f.round(2),
+            highlighted: bar_period.start_date <= period.end_date && bar_period.end_date >= period.start_date,
+            partial: bar_period.end_date > Date.current
+          }
         end
 
         {
-          date: bar_period.start_date,
-          label: custom_month ? bar_period.label_range : I18n.l(bar_period.start_date, format: :short_month_year),
-          short_label: custom_month ? I18n.l(bar_period.start_date, format: :short) : I18n.l(bar_period.start_date, format: "%b"),
-          income: income_val.to_f.round(2),
-          expense: expense_val.to_f.round(2),
-          highlighted: bar_period.start_date <= period.end_date && bar_period.end_date >= period.start_date,
-          partial: bar_period.end_date > Date.current
+          bars: bars,
+          period: period,
+          summary_label: money_flow_summary_label(period),
+          income: selected_totals.income_money,
+          expense: selected_totals.expense_money,
+          balance: selected_totals.income_money - selected_totals.expense_money,
+          account_ids: account_ids
         }
       end
-
-      {
-        bars: bars,
-        period: period,
-        summary_label: money_flow_summary_label(period),
-        income: selected_totals.income_money,
-        expense: selected_totals.expense_money,
-        balance: selected_totals.income_money - selected_totals.expense_money,
-        account_ids: account_ids
-      }
     end
 
     def money_flow_bar_periods(period)

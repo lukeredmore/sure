@@ -81,7 +81,7 @@ class PagesController < ApplicationController
       cache_key = dashboard_page_cache_key
       current_cached = PageCache.current?(cache_key, version: version, family: Current.family, user: Current.user)
       if current_cached
-        return if swr_fresh?(etag: version, last_modified: Current.family.latest_sync_completed_at)
+        return if swr_fresh?(etag: version)
       end
 
       csrf_token = form_authenticity_token
@@ -98,7 +98,7 @@ class PagesController < ApplicationController
         sanitize_swr_html(render_to_string(:dashboard, formats: [ :html ]), csrf_token: csrf_token, csp_nonce: csp_nonce)
       end
 
-      return if swr_fresh?(etag: version, last_modified: Current.family.latest_sync_completed_at)
+      return if swr_fresh?(etag: version)
 
       render html: restore_swr_html(served.body, csrf_token: csrf_token, csp_nonce: csp_nonce).html_safe
       return

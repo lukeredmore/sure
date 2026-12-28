@@ -106,8 +106,7 @@ class AccountsController < ApplicationController
           params[:page],
           params[:per_page],
           activity_search_params.to_query
-        ],
-        last_modified: [ @account.updated_at, Current.family.latest_sync_completed_at ].compact.max
+        ]
       )
     end
 

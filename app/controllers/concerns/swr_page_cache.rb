@@ -14,12 +14,16 @@ module SwrPageCache
     # Sets `Cache-Control: private, no-cache` so browsers and the service worker
     # always revalidate with the server's ETag instead of serving an unvalidated
     # HTTP cache hit. Returns true if the response is fresh (304 sent).
+    #
+    # Includes CSRF protection state so a toggled or rotated token never gets a
+    # 304 pointing at a stale `<meta name="csrf-token">`.
     def swr_fresh?(etag:, last_modified: nil)
-      return false unless request.get? && request.format.html? && flash.empty?
+      return false unless perform_caching && request.get? && request.format.html? && flash.empty?
 
       response.headers["Cache-Control"] = "private, no-cache"
       response.headers["Vary"] = merge_vary_header(response.headers["Vary"], "Accept, X-SWR-Revalidate")
-      fresh_when(etag: etag, last_modified: last_modified, public: false)
+      csrf_state = protect_against_forgery? ? Digest::SHA256.hexdigest(session[:_csrf_token].to_s) : "no-csrf"
+      fresh_when(etag: [ etag, csrf_state ], last_modified: last_modified, public: false)
       performed?
     end
 

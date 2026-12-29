@@ -145,6 +145,44 @@ class Api::V1::CashFlowsControllerTest < ActionDispatch::IntegrationTest
     assert_equal users(:empty).family.currency, response.parsed_body["currency"]
   end
 
+  test "period_mode=budget uses custom month_start_day including last business day" do
+    @user.family.update!(timezone: "UTC", month_start_day: Family::LAST_BUSINESS_DAY)
+    travel_to Time.utc(2026, 12, 28, 12) do
+      get "/api/v1/cash_flow", params: { period_mode: "budget" }, headers: api_headers(@auth)
+      assert_response :success
+      body = response.parsed_body
+      assert_equal({ "start_date" => "2026-11-30", "end_date" => "2026-12-28" }, body["period"])
+      assert_equal({ "start_date" => "2026-10-30", "end_date" => "2026-11-29" }, body.dig("spending_comparison", "previous_period"))
+
+      get "/api/v1/cash_flow", params: { view: "sankey", period_mode: "budget" }, headers: api_headers(@auth)
+      assert_response :success
+      assert_equal({ "start_date" => "2026-11-30", "end_date" => "2026-12-28" }, response.parsed_body["period"])
+      assert_not response.parsed_body.key?("spending_comparison")
+    end
+
+    @user.family.update!(month_start_day: 15)
+    travel_to Time.utc(2026, 3, 20, 12) do
+      get "/api/v1/cash_flow", params: { period_mode: "budget" }, headers: api_headers(@auth)
+      assert_response :success
+      body = response.parsed_body
+      assert_equal({ "start_date" => "2026-03-15", "end_date" => "2026-03-20" }, body["period"])
+      assert_equal({ "start_date" => "2026-02-15", "end_date" => "2026-03-14" }, body.dig("spending_comparison", "previous_period"))
+    end
+  end
+
+  test "rejects invalid period_mode and budget mode with explicit dates" do
+    [
+      { period_mode: "invalid" },
+      { period_mode: "" },
+      { view: "sankey", period_mode: "budget", start_date: "2026-01-01", end_date: "2026-01-31" },
+      { period_mode: "budget", start_date: "2026-01-01" }
+    ].each do |query|
+      get "/api/v1/cash_flow", params: query, headers: api_headers(@auth)
+      assert_response :unprocessable_entity
+      assert_equal "invalid_period_mode", response.parsed_body["error"], query.inspect
+    end
+  end
+
   private
     def api_headers(auth)
       { "X-Api-Key" => auth.display_key }

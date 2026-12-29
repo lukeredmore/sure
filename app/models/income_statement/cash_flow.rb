@@ -1,7 +1,29 @@
 # A bounded monthly projection of Sure's existing reporting calculations.
 # The client never needs to download transaction history to reproduce these rules.
 class IncomeStatement::CashFlow
-  def initialize(statement, month:, as_of: Date.current, time_zone: Time.zone.tzinfo.identifier, include_sankey: false)
+  def self.period_pair(family:, month:, as_of:, period_mode: "calendar")
+    if period_mode == "budget" && family.uses_custom_month_start?
+      current_budget_start, = Budget.period_for(as_of, family: family)
+      offset = (month.year * 12 + month.month) - (as_of.year * 12 + as_of.month)
+      anchor = Date.new(current_budget_start.year, current_budget_start.month, 1) >> offset
+      curr_start = family.month_start_date_for_month(anchor.year, anchor.month)
+      curr_start, curr_full_end = Budget.period_for(curr_start, family: family)
+      current_period = Period.custom(start_date: curr_start, end_date: [ curr_full_end, as_of ].min)
+      prev_anchor = anchor << 1
+      prev_start = family.month_start_date_for_month(prev_anchor.year, prev_anchor.month)
+      prev_start, prev_end = Budget.period_for(prev_start, family: family)
+      previous_period = Period.custom(start_date: prev_start, end_date: prev_end)
+      [ current_period, previous_period ]
+    else
+      previous_month = month.prev_month
+      [
+        Period.custom(start_date: month, end_date: [ month.end_of_month, as_of ].min),
+        Period.custom(start_date: previous_month, end_date: previous_month.end_of_month)
+      ]
+    end
+  end
+
+  def initialize(statement, month:, as_of: Date.current, time_zone: Time.zone.tzinfo.identifier, include_sankey: false, period_mode: "calendar")
     raise ArgumentError, "month must be a non-future first day" unless month.day == 1 && month <= as_of
 
     @statement = statement
@@ -9,18 +31,22 @@ class IncomeStatement::CashFlow
     @as_of = as_of
     @time_zone = time_zone
     @include_sankey = include_sankey
+    @period_mode = period_mode
   end
 
   def as_json(*)
-    current_period = Period.custom(start_date: @month, end_date: [ @month.end_of_month, @as_of ].min)
-    previous_month = @month.prev_month
-    previous_period = Period.custom(start_date: previous_month, end_date: previous_month.end_of_month)
+    current_period, previous_period = self.class.period_pair(
+      family: @statement.family,
+      month: @month,
+      as_of: @as_of,
+      period_mode: @period_mode
+    )
     totals = @statement.totals_for(current_period)
     income = totals.income_money.amount
     spending = totals.expense_money.amount
     current = cumulative_series(current_period)
     previous = cumulative_series(previous_period)
-    comparison_day = @month == @as_of.beginning_of_month ? [ @as_of.day, previous.size ].min : previous.size
+    comparison_day = @month == @as_of.beginning_of_month ? [ current.size, previous.size ].min : previous.size
     previous_total = previous.fetch(comparison_day - 1).fetch(:amount).to_d
     current_total = current.last.fetch(:amount).to_d
 

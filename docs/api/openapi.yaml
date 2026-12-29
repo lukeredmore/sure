@@ -6555,6 +6555,18 @@ paths:
           format: date
         description: Non-future first day YYYY-MM-01; defaults to the current month
           in the family time zone.
+      - name: period_mode
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - calendar
+          - budget
+          default: calendar
+        description: Period calculation mode. calendar uses calendar months; budget
+          uses the family month_start_day (including last business day) when configured.
+          Cannot combine with start_date or end_date.
       - name: include
         in: query
         required: false

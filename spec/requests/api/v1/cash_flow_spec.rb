@@ -38,6 +38,7 @@ RSpec.describe 'API V1 Cash Flow', type: :request do
       tags 'Cash Flow'
       description 'Server-calculated income, spending, savings, and daily cumulative comparison in family currency. Uses the authenticated user’s finance accounts and Sure reporting rules. Browser sessions do not authenticate this public API.'
       parameter name: :month, in: :query, required: false, schema: { type: :string, format: :date }, description: 'Non-future first day YYYY-MM-01; defaults to the current month in the family time zone.'
+      parameter name: :period_mode, in: :query, required: false, schema: { type: :string, enum: %w[calendar budget], default: 'calendar' }, description: 'Period calculation mode. calendar uses calendar months; budget uses the family month_start_day (including last business day) when configured. Cannot combine with start_date or end_date.'
       # Read through include_param: `include` is RSpec's include matcher.
       parameter name: :include, getter: :include_param, in: :query, required: false, schema: { type: :string, enum: [ 'sankey' ] }, description: 'Append server-calculated graph to the monthly summary; cannot combine with view.'
       parameter name: :view, in: :query, required: false, schema: { type: :string, enum: [ 'sankey' ] }, description: 'Graph-only envelope; omits daily comparison. Accepts month or an explicit date range; cannot combine with include.'

@@ -120,18 +120,28 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     end
 
     # A new browser has no JavaScript cached, so its first page shows up before
-    # the Stimulus controllers load, and a click on it does nothing. Load them
-    # once per browser, on the sign-in page.
+    # Stimulus boots, and a click on it does nothing. Warm the base bundle and
+    # wait for the sign-in page's lazy-loaded controllers once per browser.
     def warm_up_browser
       return if @@warm_browser.equal?(page.driver.browser)
 
       visit new_session_path
       page.document.synchronize(30) do
-        loaded = page.evaluate_script(<<~JS)
+        loaded = page.evaluate_script(<<~'JS')
           (() => {
+            if (!window.Stimulus) return false;
             const { imports } = JSON.parse(document.querySelector("script[type='importmap']").textContent);
-            const controllers = Object.keys(imports).filter((name) => name.startsWith("controllers/") && name.endsWith("_controller"));
-            return window.Stimulus?.router.modulesByIdentifier.size >= controllers.length;
+            const identifiers = new Set();
+            for (const el of document.querySelectorAll("[data-controller]")) {
+              for (const id of el.dataset.controller.trim().split(/\s+/)) {
+                if (id) identifiers.add(id);
+              }
+            }
+            const mapped = [...identifiers].filter((id) => {
+              const name = `controllers/${id.replace(/--/g, "/").replace(/-/g, "_")}_controller`;
+              return Object.prototype.hasOwnProperty.call(imports, name);
+            });
+            return mapped.length > 0 && mapped.every((id) => window.Stimulus.router.modulesByIdentifier.has(id));
           })()
         JS
         raise Capybara::ExpectationNotMet, "the Stimulus controllers did not load within 30 seconds" unless loaded

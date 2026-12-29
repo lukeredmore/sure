@@ -1,7 +1,9 @@
 class Api::V1::CashFlowsController < Api::V1::BaseController
   SANKEY = %w[sankey].freeze
+  PERIOD_MODES = %w[calendar budget].freeze
   INVALID_RANGE = "Date ranges require view=sankey, both ISO dates in order, and no month".freeze
   INVALID_MONTH = "month must be a non-future ISO first day (YYYY-MM-01)".freeze
+  INVALID_PERIOD_MODE = "period_mode must be calendar or budget".freeze
 
   before_action -> { authorize_scope!(:read) }
 
@@ -21,10 +23,17 @@ class Api::V1::CashFlowsController < Api::V1::BaseController
       enum_filter_param(:group_by, IncomeStatement::CashFlowGraph::GROUPINGS.keys)
     end
 
+    period_mode = reading_as("invalid_period_mode", INVALID_PERIOD_MODE) do
+      enum_filter_param(:period_mode, PERIOD_MODES)
+    end || "calendar"
+
     start_date, end_date = reading_as("invalid_period", INVALID_RANGE) do
       [ date_filter_param(:start_date), date_filter_param(:end_date) ]
     end
     if start_date || end_date
+      if period_mode == "budget"
+        raise QueryError.new("invalid_period_mode", "period_mode=budget cannot be combined with start_date or end_date")
+      end
       unless view && params[:month].nil? && start_date && end_date && start_date <= end_date
         raise QueryError.new("invalid_period", INVALID_RANGE)
       end
@@ -33,14 +42,25 @@ class Api::V1::CashFlowsController < Api::V1::BaseController
       month = reading_as("invalid_month", INVALID_MONTH) { date_filter_param(:month) } || today.beginning_of_month
       raise QueryError.new("invalid_month", INVALID_MONTH) unless month.day == 1 && month <= today
 
-      period = Period.custom(start_date: month, end_date: [ month.end_of_month, today ].min)
+      period = IncomeStatement::CashFlow.period_pair(
+        family: current_resource_owner.family,
+        month: month,
+        as_of: today,
+        period_mode: period_mode
+      ).first
     end
 
     if view
       # Arbitrary graph ranges must not allocate a daily comparison series.
       render json: IncomeStatement::CashFlowGraph.new(statement, period: period, group_by: group_by || "category", as_of: today)
     else
-      render json: IncomeStatement::CashFlow.new(statement, month: month, as_of: today, include_sankey: include_mode.present?)
+      render json: IncomeStatement::CashFlow.new(
+        statement,
+        month: month,
+        as_of: today,
+        include_sankey: include_mode.present?,
+        period_mode: period_mode
+      )
     end
   end
 end

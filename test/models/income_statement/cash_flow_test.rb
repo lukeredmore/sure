@@ -79,8 +79,44 @@ class IncomeStatement::CashFlowTest < ActiveSupport::TestCase
     assert_equal "-50.0", summary[:savings_rate]
   end
 
+  test "budget period_mode uses last business day month start and compares elapsed days" do
+    @family.update!(month_start_day: Family::LAST_BUSINESS_DAY)
+    create_transaction(account: @account, amount: 25, date: Date.new(2026, 11, 30))
+    create_transaction(account: @account, amount: 40, date: Date.new(2026, 12, 28))
+    create_transaction(account: @account, amount: 15, date: Date.new(2026, 10, 30))
+    create_transaction(account: @account, amount: 50, date: Date.new(2026, 11, 29))
+
+    result = summary(month: Date.new(2026, 12, 1), as_of: Date.new(2026, 12, 28), period_mode: "budget")
+    assert_equal({ start_date: "2026-11-30", end_date: "2026-12-28" }, result[:period])
+    assert_equal({ start_date: "2026-10-30", end_date: "2026-11-29" }, result.dig(:spending_comparison, :previous_period))
+    assert_equal "65.0", result[:spending]
+    assert_equal "15.0", result.dig(:spending_comparison, :comparison_total)
+    assert_equal "65.0", result.dig(:spending_comparison, :previous, -1, :amount)
+    assert_equal 29, result.dig(:spending_comparison, :current).size
+    assert_equal 31, result.dig(:spending_comparison, :previous).size
+    assert_equal "2026-11-27", result.dig(:spending_comparison, :comparison_end_date)
+  end
+
+  test "budget period_mode supports fixed custom month_start_day for current and historical months" do
+    @family.update!(month_start_day: 15)
+    create_transaction(account: @account, amount: 12, date: Date.new(2026, 3, 15))
+    create_transaction(account: @account, amount: 20, date: Date.new(2026, 2, 15))
+
+    current = summary(month: Date.new(2026, 3, 1), as_of: Date.new(2026, 3, 20), period_mode: "budget")
+    assert_equal({ start_date: "2026-03-15", end_date: "2026-03-20" }, current[:period])
+    assert_equal({ start_date: "2026-02-15", end_date: "2026-03-14" }, current.dig(:spending_comparison, :previous_period))
+    assert_equal "12.0", current[:spending]
+    assert_equal "20.0", current.dig(:spending_comparison, :comparison_total)
+    assert_equal "2026-02-20", current.dig(:spending_comparison, :comparison_end_date)
+
+    historical = summary(month: Date.new(2026, 2, 1), as_of: Date.new(2026, 3, 20), period_mode: "budget")
+    assert_equal({ start_date: "2026-02-15", end_date: "2026-03-14" }, historical[:period])
+    assert_equal({ start_date: "2026-01-15", end_date: "2026-02-14" }, historical.dig(:spending_comparison, :previous_period))
+    assert_equal "2026-02-14", historical.dig(:spending_comparison, :comparison_end_date)
+  end
+
   private
-    def summary(month: @month, as_of: Date.new(2024, 3, 5))
-      IncomeStatement::CashFlow.new(IncomeStatement.new(@family), month: month, as_of: as_of).as_json
+    def summary(month: @month, as_of: Date.new(2024, 3, 5), period_mode: "calendar")
+      IncomeStatement::CashFlow.new(IncomeStatement.new(@family), month: month, as_of: as_of, period_mode: period_mode).as_json
     end
 end

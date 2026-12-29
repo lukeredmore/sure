@@ -16,6 +16,16 @@ class InsightsControllerTest < ActionDispatch::IntegrationTest
     assert @insight.reload.read?
   end
 
+  test "index renders hidden iOS app handoff fallback banner" do
+    get insights_url
+
+    assert_response :success
+    assert_select "[data-controller='insight-app-handoff'][data-insight-app-handoff-target='banner'].hidden" do
+      assert_select "a[href='sureapp://insights'][data-insight-app-handoff-target='link'][data-turbo='false']",
+        text: I18n.t("insights.index.open_in_app")
+    end
+  end
+
   test "insight cards offer Dig in with AI, which opens a new chat about the insight" do
     Assistant.stubs(:builtin_provider).returns(mock)
 

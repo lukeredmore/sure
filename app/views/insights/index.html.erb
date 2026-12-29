@@ -13,5 +13,22 @@
     <%= render "insights/refresh_button", pending: false %>
   </header>
 
+  <div class="hidden"
+       data-controller="insight-app-handoff"
+       data-insight-app-handoff-target="banner">
+    <%= render DS::Alert.new(variant: :info) do %>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <p><%= t(".open_in_app_prompt") %></p>
+        <%= render DS::Link.new(
+              text: t(".open_in_app"),
+              href: "sureapp://insights",
+              variant: :primary,
+              size: :sm,
+              data: { insight_app_handoff_target: "link", turbo: false }
+        ) %>
+      </div>
+    <% end %>
+  </div>
+
   <%= render "insights/list", insights: @insights, unread_ids: @unread_ids %>
 </div>

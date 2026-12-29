@@ -77,6 +77,7 @@ test("notification clicks only open the same-origin insights page", async () => 
     const destination = new URL(state.opened[0], "https://sure.example");
     assert.equal(destination.origin, "https://sure.example");
     assert.equal(destination.pathname, "/insights");
+    assert.equal(destination.searchParams.get("from"), "push");
   }
 });
 
@@ -93,9 +94,10 @@ test("notification clicks retain the valid insight anchor", async () => {
 test("notification clicks navigate and focus the existing insights window", async () => {
   const calls = [];
   const path = "/insights#insight_123e4567-e89b-12d3-a456-426614174000";
+  const expected = "https://sure.example/insights?from=push#insight_123e4567-e89b-12d3-a456-426614174000";
   const state = worker([{ url: "https://sure.example/insights", navigate: async (url) => calls.push(url), focus: async () => calls.push("focus") }]);
   await dispatch(state, "notificationclick", { notification: { data: { path }, close() {} } });
-  assert.deepEqual(calls, [`https://sure.example${path}`, "focus"]);
+  assert.deepEqual(calls, [expected, "focus"]);
   assert.equal(state.opened.length, 0);
 });
 
@@ -104,7 +106,7 @@ test("failed existing-window navigation falls back to a new insight window", asy
   const state = worker([{ url: "https://sure.example/insights", navigate: async () => { throw new Error("Window closed"); }, focus: async () => { focused = true; } }]);
   await dispatch(state, "notificationclick", { notification: { data: { path: "/insights" }, close() {} } });
   assert.equal(focused, false);
-  assert.deepEqual(state.opened, ["https://sure.example/insights"]);
+  assert.deepEqual(state.opened, ["https://sure.example/insights?from=push"]);
 });
 
 test("fingerprinted assets are cached and served cache-first while dynamic routes bypass asset cache", async () => {

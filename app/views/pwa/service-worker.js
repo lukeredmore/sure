@@ -251,6 +251,7 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const path = insightNotificationPath(event.notification.data?.path);
   const destination = new URL(path, self.location.origin);
+  destination.searchParams.set("from", "push");
 
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (windows) => {

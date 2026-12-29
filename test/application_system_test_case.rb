@@ -6,6 +6,8 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   DEFAULT_VIEWPORT_WIDTH = 1400
   DEFAULT_VIEWPORT_HEIGHT = 1400
 
+  @@warm_browser = nil
+
   setup do
     Capybara.default_max_wait_time = 5
 
@@ -102,20 +104,49 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
       page.current_window.resize_to(DEFAULT_VIEWPORT_WIDTH, DEFAULT_VIEWPORT_HEIGHT) if page&.current_window
     end
 
+    # Signs in with a session cookie instead of the sign-in form, which would
+    # also load the dashboard. No page of the app is open afterwards, so visit
+    # the one under test. mfa_verify_test and onboardings_test use the form.
     def sign_in(user)
-      visit new_session_path
-      within %(form[action='#{sessions_path}']) do
-        # Look fields up by type rather than label text: the labels are
-        # translated, so a browser negotiating a non-English locale would
-        # otherwise break every system test's login.
-        find("input[type='email']").set(user.email)
-        find("input[type='password']").set(user_password_test)
-        find("[type='submit']").click
-      end
+      jar = ActionDispatch::TestRequest.create.cookie_jar
+      jar.signed[:session_token] = user.sessions.create!.id
 
-      # Trigger Capybara's wait mechanism to avoid timing issues with logins.
-      # The greeting around it is translated; the user's own name is not.
-      find("h1", text: user.first_name)
+      warm_up_browser
+      # A browser only takes cookies for the site it is on; this page is a static file.
+      visit "/robots.txt"
+      browser = page.driver.browser.manage
+      browser.delete_all_cookies
+      browser.add_cookie(name: "session_token", value: CGI.escape(jar[:session_token]), http_only: true)
+    end
+
+    # A new browser has no JavaScript cached, so its first page shows up before
+    # Stimulus boots, and a click on it does nothing. Warm the base bundle and
+    # wait for the sign-in page's lazy-loaded controllers once per browser.
+    def warm_up_browser
+      return if @@warm_browser.equal?(page.driver.browser)
+
+      visit new_session_path
+      page.document.synchronize(30) do
+        loaded = page.evaluate_script(<<~'JS')
+          (() => {
+            if (!window.Stimulus) return false;
+            const { imports } = JSON.parse(document.querySelector("script[type='importmap']").textContent);
+            const identifiers = new Set();
+            for (const el of document.querySelectorAll("[data-controller]")) {
+              for (const id of el.dataset.controller.trim().split(/\s+/)) {
+                if (id) identifiers.add(id);
+              }
+            }
+            const mapped = [...identifiers].filter((id) => {
+              const name = `controllers/${id.replace(/--/g, "/").replace(/-/g, "_")}_controller`;
+              return Object.prototype.hasOwnProperty.call(imports, name);
+            });
+            return mapped.length > 0 && mapped.every((id) => window.Stimulus.router.modulesByIdentifier.has(id));
+          })()
+        JS
+        raise Capybara::ExpectationNotMet, "the Stimulus controllers did not load within 30 seconds" unless loaded
+      end
+      @@warm_browser = page.driver.browser
     end
 
     # Drags horizontally across the full width of `element`. Driven off the

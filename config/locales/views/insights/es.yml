@@ -8,6 +8,8 @@ es:
       title: Insights
       subtitle: Qué está pasando en tus finanzas, actualizado cada noche.
       refresh: Buscar nuevos insights
+      open_in_app_prompt: "Abierto desde una notificación. ¿Continuar en la app de Sure para iOS?"
+      open_in_app: "Abrir en la app de Sure"
       empty:
         title: Aún no hay insights
         description: Los insights aparecerán aquí cuando haya suficiente actividad en tus cuentas. Se actualizan automáticamente cada noche.

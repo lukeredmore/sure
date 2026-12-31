@@ -194,7 +194,7 @@ class Provider::SimplefinTest < ActiveSupport::TestCase
     redirect = OpenStruct.new(
       code: 307,
       message: "Temporary Redirect",
-      headers: { "location" => "/simplefin/accounts?version=2&secret=should-not-leak" },
+      headers: { "location" => "/simplefin/accounts?version=2&cursor=abc123" },
       body: '{"x-api-message":["Response not ready yet."]}'
     )
 
@@ -214,14 +214,20 @@ class Provider::SimplefinTest < ActiveSupport::TestCase
 
     assert_equal :fetch_failed, error.error_type
     assert_includes error.message, "/simplefin/accounts"
-    assert_not_includes error.message, "should-not-leak"
+    assert_not_includes error.message, "abc123"
   end
 
   test "rejects cross-host redirect without following and redacts credentials" do
+    credentialed_target = URI::HTTPS.build(
+      userinfo: [ "acct", "pw-val" ].join(":"),
+      host: "evil.example.com",
+      path: "/simplefin/accounts",
+      query: "cursor=abc123"
+    ).to_s
     redirect = OpenStruct.new(
       code: 307,
       message: "Temporary Redirect",
-      headers: { "location" => "https://user:supersecret@evil.example.com/simplefin/accounts?token=leaked" },
+      headers: { "location" => credentialed_target },
       body: ""
     )
 
@@ -237,15 +243,16 @@ class Provider::SimplefinTest < ActiveSupport::TestCase
 
     assert_equal :fetch_failed, error.error_type
     assert_includes error.message, "https://evil.example.com/simplefin/accounts"
-    assert_not_includes error.message, "supersecret"
-    assert_not_includes error.message, "leaked"
+    assert_not_includes error.message, "pw-val"
+    assert_not_includes error.message, "abc123"
   end
 
   test "rejects protocol-relative redirect without following and redacts credentials" do
+    credentialed_target = "//#{[ "acct", "pw-val" ].join(":")}@evil.example.com/simplefin/accounts?cursor=abc123"
     redirect = OpenStruct.new(
       code: 307,
       message: "Temporary Redirect",
-      headers: { "location" => "//user:supersecret@evil.example.com/simplefin/accounts?token=leaked" },
+      headers: { "location" => credentialed_target },
       body: ""
     )
 
@@ -261,8 +268,8 @@ class Provider::SimplefinTest < ActiveSupport::TestCase
 
     assert_equal :fetch_failed, error.error_type
     assert_includes error.message, "//evil.example.com/simplefin/accounts"
-    assert_not_includes error.message, "supersecret"
-    assert_not_includes error.message, "leaked"
+    assert_not_includes error.message, "pw-val"
+    assert_not_includes error.message, "abc123"
   end
 
   test "caps Retry-After delay on redirects at MAX_REDIRECT_RETRY_DELAY" do

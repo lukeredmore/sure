@@ -4,6 +4,7 @@
 <% else %>
 <% cache compact_trade_row_cache_key(entry, view_ctx: view_ctx, in_split_group: in_split_group, is_filtered: is_filtered, running_balance: running_balance, hide_balance: hide_balance, flat: flat), expires_in: 12.hours, skip_digest: true do %>
 <% trade = entry.entryable %>
+<% trade_display = Trade::Display.new(entry) %>
 <% show_date = flat %>
 <% show_balance = flat && view_ctx == "account" && !hide_balance %>
 <% show_notes = Current.user.transactions_show_notes? %>
@@ -31,10 +32,11 @@
       <% row.with_primary do %>
         <div class="min-w-0 flex-1">
           <div class="truncate">
-            <%= link_to entry.name,
+            <%= link_to trade_display.display_name,
                         entry_path(entry, drawer_params),
                         data: { turbo_frame: "drawer", turbo_prefetch: false, clickable_row_target: "link" },
-                        class: "hover:underline truncate" %>
+                        class: "hover:underline truncate",
+                        title: trade_display.display_name %>
           </div>
           <div class="text-secondary text-xs font-normal truncate">
             <span class="@3xl/compact-table:hidden"><%= format_date(entry.date) %></span>

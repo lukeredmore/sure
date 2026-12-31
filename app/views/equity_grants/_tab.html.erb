@@ -46,7 +46,7 @@
   <% if summary.upcoming.any? %>
     <%= render DS::Table.new(rows: summary.upcoming, inset: true, label: t(".upcoming_title")) do |table| %>
       <% table.with_column(t(".vest_date")) { |(_, vest)| l(vest.vest_date, format: :long) } %>
-      <% table.with_column(t(".grant")) { |(grant, _)| "#{grant.ticker} · #{grant.label}" } %>
+      <% table.with_column(t(".grant")) { |(grant, _)| grant.label } %>
       <% table.with_column(t(".units_heading"), numeric: true) { |(_, vest)| number_with_delimiter(vest.units.to_f.round(3)).to_s } %>
       <% table.with_column(t(".estimated_value"), numeric: true, class: "privacy-sensitive") { |(_, vest)| (value = vest.estimated_value) ? format_money(value) : t(".unknown_value") } %>
       <% if can_edit %>
@@ -59,7 +59,7 @@
 
   <% if summary.any? %>
     <%= render DS::Table.new(rows: summary.grants, inset: true, label: t(".grants_title")) do |table| %>
-      <% table.with_column(t(".grant")) { |grant| "#{grant.ticker} · #{grant.label}" } %>
+      <% table.with_column(t(".grant")) { |grant| grant.label } %>
       <% table.with_column(t(".type")) { |grant| grant.forfeited? ? t(".forfeited_on", date: l(grant.forfeited_on, format: :long)) : t(".grant_types.#{grant.grant_type}") } %>
       <% table.with_column(t(".granted"), numeric: true) { |grant| grant.total_units ? number_with_delimiter(grant.total_units.to_f.round(3)).to_s : t(".none") } %>
       <% table.with_column(t(".vested"), numeric: true) { |grant| number_with_delimiter(grant.vested_units.to_f.round(3)).to_s } %>
@@ -82,7 +82,7 @@
   <% if summary.past.any? %>
     <%= render DS::Table.new(rows: summary.past, inset: true, label: t(".past_title")) do |table| %>
       <% table.with_column(t(".vest_date")) { |(_, vest)| l(vest.vest_date, format: :long) } %>
-      <% table.with_column(t(".grant")) { |(grant, _)| "#{grant.ticker} · #{grant.label}" } %>
+      <% table.with_column(t(".grant")) { |(grant, _)| grant.label } %>
       <% table.with_column(t(".units_heading"), numeric: true) { |(_, vest)| number_with_delimiter(vest.units.to_f.round(3)).to_s } %>
       <% table.with_column(t(".withheld"), numeric: true) { |(_, vest)| vest.units_withheld ? number_with_delimiter(vest.units_withheld.to_f.round(3)).to_s : t(".none") } %>
       <% table.with_column(t(".net_proceeds"), numeric: true, class: "privacy-sensitive") { |(_, vest)| vest.net_proceeds_money ? format_money(vest.net_proceeds_money) : t(".none") } %>
@@ -142,7 +142,7 @@
           <p class="text-sm font-medium text-primary"><%= t(".add_vest_title") %></p>
           <p class="text-xs text-secondary"><%= t(".add_vest_hint") %></p>
           <%= styled_form_with scope: :equity_vest, url: account_equity_vests_path(account), class: "space-y-2" do |form| %>
-            <%= form.select :equity_grant_id, summary.grants.map { |grant| [ "#{grant.ticker} · #{grant.label}", grant.id ] }, { label: t(".grant") } %>
+            <%= form.select :equity_grant_id, summary.grants.map { |grant| [ grant.label, grant.id ] }, { label: t(".grant") } %>
             <div class="grid grid-cols-2 gap-2">
               <%= form.date_field :vest_date, label: t(".vest_date"), value: Date.current, required: true %>
               <%= form.number_field :units, label: t(".units_heading"), step: "any", required: true %>

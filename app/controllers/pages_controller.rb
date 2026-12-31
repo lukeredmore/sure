@@ -206,7 +206,7 @@ class PagesController < ApplicationController
 
     def dashboard_page_cache_key
       [
-        "dashboard_html_v1",
+        "dashboard_html_v2",
         Current.family.id,
         Current.user.id,
         Current.account_share_version,
@@ -219,7 +219,7 @@ class PagesController < ApplicationController
 
     def dashboard_swr_etag
       Digest::SHA256.hexdigest([
-        Current.family.build_cache_key("dashboard_html_v1", invalidate_on_data_updates: true),
+        Current.family.build_cache_key("dashboard_html_v2", invalidate_on_data_updates: true),
         Current.family.updated_at&.to_f,
         Current.family.assistant_type,
         Current.family.entries_cache_version,

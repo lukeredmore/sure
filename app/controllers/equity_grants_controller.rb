@@ -36,7 +36,7 @@ class EquityGrantsController < ApplicationController
   # Marks the grant's remaining units as forfeited from today, e.g. after
   # leaving the company. Vests after that date stop counting.
   def forfeit
-    @grant.update!(forfeited_on: Date.current)
+    @grant.forfeit!
     redirect_to grants_tab_path, notice: t(".forfeited")
   end
 

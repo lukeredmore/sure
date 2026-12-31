@@ -233,6 +233,7 @@ class UI::PeriodPickerTest < ViewComponent::TestCase
     assert_equal 1, checked.size
     assert_equal "Oct 15 – Nov 14", checked.first.text.strip
     assert_equal "replace", checked.first["data-turbo-action"]
+    assert_equal Period.all.size + 2, page.all("a[role='menuitemradio'][data-turbo-prefetch='false']").size
     assert_no_selector "a[role='menuitemradio']", text: "Custom"
   end
 end

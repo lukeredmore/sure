@@ -1,7 +1,7 @@
 module PagesHelper
   def dashboard_investment_summary_cache_key(family:, period:)
     [
-      "dashboard_investment_summary_v1",
+      "dashboard_investment_summary_v2",
       family.build_cache_key("dash_inv_summary", invalidate_on_data_updates: true),
       Current.user&.id,
       Current.account_share_version,
@@ -21,13 +21,14 @@ module PagesHelper
 
   def dashboard_net_worth_chart_cache_key(family:, balance_sheet:, period:)
     [
-      "dashboard_net_worth_chart_v1",
+      "dashboard_net_worth_chart_v2",
       family.build_cache_key("dash_nw_chart", invalidate_on_data_updates: true),
       Current.user&.id,
       Current.account_share_version,
       balance_sheet.syncing?,
       I18n.locale,
       family.date_format,
+      Date.current,
       period.key,
       period.start_date,
       period.end_date,

@@ -153,6 +153,7 @@ module TransactionsHelper
     app/views/trades/_trade.html.erb
     app/views/trades/_compact_trade.html.erb
     app/views/investment_activity/_*.html.erb
+    app/models/trade/display.rb
     app/helpers/transactions_helper.rb
     app/components/DS/*.{rb,html.erb}
     config/locales/**/*.yml
@@ -297,6 +298,8 @@ module TransactionsHelper
       view_ctx,
       is_filtered,
       entry.scheduled?,
+      entry.account.accountable_type,
+      (entry.account.accountable&.subtype if entry.account.accountable_type == "Investment"),
       (@brand_fetch_logo_size ||= Setting.brand_fetch_logo_size),
       (defined?(@brand_fetch_client_id_digest) ? @brand_fetch_client_id_digest : (@brand_fetch_client_id_digest = Setting.brand_fetch_client_id.presence&.then { |id| Digest::SHA256.hexdigest(id) })),
       entry.cache_key_with_version,

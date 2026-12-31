@@ -39,7 +39,7 @@
            href: item[:href],
            frame: frame,
            selected: item_selected,
-           data: { turbo_action: turbo_action_for(item_selected) }
+           data: { turbo_action: turbo_action_for(item_selected), turbo_prefetch: false }
          ) %>
     <% end %>
   <% end %>

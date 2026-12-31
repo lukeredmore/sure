@@ -13,6 +13,7 @@ class EquityGrant::Summary
     @account = account
     @as_of = as_of
     @grants = account.equity_grants.includes(:vests, :security).ordered.to_a
+    EquityGrant.load_latest_prices(@grants)
   end
 
   def any? = grants.any?

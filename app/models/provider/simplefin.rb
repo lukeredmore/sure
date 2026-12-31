@@ -16,6 +16,12 @@ class Provider::Simplefin
   INITIAL_RETRY_DELAY = 2 # seconds
   MAX_RETRY_DELAY = 30 # seconds
 
+  # Bounded same-host redirect following for SimpleFIN async 307/308 polling
+  REDIRECT_STATUS_CODES = [ 307, 308 ].freeze
+  MAX_REDIRECTS = 5
+  REDIRECT_RETRY_DELAY = 5 # seconds
+  MAX_REDIRECT_RETRY_DELAY = 30 # seconds
+
   # Errors that are safe to retry (transient network issues)
   RETRYABLE_ERRORS = [
     SocketError,
@@ -126,7 +132,7 @@ class Provider::Simplefin
     # Response handling happens inside the retry block so transient 5xx
     # responses are re-attempted, not just network-layer failures.
     with_retries("GET /accounts") do |attempt|
-      response = self.class.get(accounts_url, **guarded_request_options(access_url, attempt: attempt))
+      response = get_with_same_host_redirects(accounts_url, access_url, attempt: attempt)
 
       case response.code
       when 200
@@ -145,8 +151,19 @@ class Provider::Simplefin
         Rails.logger.error "SimpleFin API: Server error - Code: #{response.code}, Body: #{response.body}"
         raise SimplefinError.new("SimpleFin server error (#{response.code}). Please try again later.", :server_error)
       else
+        location = response_header(response, "location")
+        redacted_location = location.present? ? redact_location(location) : nil
+        detail = redacted_location.present? ? " -> #{redacted_location}" : ""
         Rails.logger.error "SimpleFin API: Unexpected response - Code: #{response.code}, Body: #{response.body}"
-        raise SimplefinError.new("Failed to fetch accounts: #{response.code} #{response.message}", :fetch_failed)
+        if (300..399).cover?(response.code)
+          capture_server_error(
+            "GET /accounts",
+            level: "error",
+            message: "redirect failed: #{response.code} #{response.message}#{detail}",
+            metadata: { status: response.code, location: redacted_location }.compact
+          )
+        end
+        raise SimplefinError.new("Failed to fetch accounts: #{response.code} #{response.message}#{detail}", :fetch_failed)
       end
     end
   end
@@ -173,6 +190,75 @@ class Provider::Simplefin
   end
 
   private
+    # SimpleFIN Bridge responds with relative 307/308 redirects ("Response not
+    # ready yet.") while waiting on upstream bank fetches. Follow bounded
+    # relative redirects while keeping follow_redirects: false and pinned DNS
+    # on every hop; authority-bearing targets (including //host) are rejected.
+    def get_with_same_host_redirects(url, access_url, attempt: 0)
+      current_url = url
+      redirects = 0
+
+      loop do
+        response = self.class.get(current_url, **guarded_request_options(access_url, attempt: attempt))
+        return response unless REDIRECT_STATUS_CODES.include?(response.code)
+
+        next_url = resolve_same_host_redirect(current_url, response_header(response, "location"))
+        return response unless next_url && redirects < MAX_REDIRECTS
+
+        redirects += 1
+        delay = redirect_retry_delay(response)
+        Rails.logger.info(
+          "SimpleFin API: GET /accounts returned #{response.code} " \
+          "(redirect #{redirects}/#{MAX_REDIRECTS}). Following in #{delay}s..."
+        )
+        sleep(delay) if delay.positive?
+        current_url = next_url
+      end
+    end
+
+    def resolve_same_host_redirect(current_url, location)
+      return nil if location.blank?
+
+      loc = URI.parse(location.to_s)
+      return nil if loc.scheme.present? || loc.host.present?
+
+      base = URI.parse(current_url)
+      resolved = URI.join(current_url, loc)
+      return nil unless resolved.scheme == base.scheme && resolved.host == base.host && resolved.port == base.port
+
+      resolved.to_s
+    rescue URI::InvalidURIError
+      nil
+    end
+
+    def redirect_retry_delay(response)
+      retry_after = response_header(response, "retry-after")
+      if retry_after.present? && retry_after.to_s.strip.match?(/\A\d+\z/)
+        [ retry_after.to_s.strip.to_i, MAX_REDIRECT_RETRY_DELAY ].min
+      else
+        REDIRECT_RETRY_DELAY
+      end
+    end
+
+    def response_header(response, name)
+      return nil unless response.respond_to?(:headers) && response.headers
+
+      response.headers[name] || response.headers[name.split("-").map(&:capitalize).join("-")]
+    end
+
+    # Drops URI userinfo, query, and fragment so credentials or signed tokens
+    # do not leak into error messages or debug logs.
+    def redact_location(location)
+      uri = URI.parse(location.to_s)
+      uri.user = nil
+      uri.password = nil
+      uri.query = nil
+      uri.fragment = nil
+      uri.to_s
+    rescue URI::InvalidURIError
+      "[unparsable location]"
+    end
+
     # Checks the URL, then pins the connection to one of the checked
     # addresses; each retry moves on to the next one, like the resolver
     # fallback of an unpinned connection. No redirects: a redirect target
@@ -337,14 +423,14 @@ class Provider::Simplefin
     # them (AGENTS.md: DebugLogEntry.capture for support-relevant failures and
     # partial responses). Family/account context is not available at the HTTP
     # client layer; the importer records that on the failure path.
-    def capture_server_error(operation_name, level:, message:)
+    def capture_server_error(operation_name, level:, message:, metadata: {})
       DebugLogEntry.capture(
         category: "provider_sync",
         level: level,
         message: "SimpleFin #{operation_name}: #{message}",
         source: self.class.name,
         provider_key: "simplefin",
-        metadata: { operation: operation_name }
+        metadata: metadata.merge(operation: operation_name)
       )
     end
 

@@ -128,6 +128,158 @@ class Provider::SimplefinTest < ActiveSupport::TestCase
     assert_match(/SimpleFin server error \(500\)/, error.message)
   end
 
+  test "follows multi-hop same-host relative 307 redirects and succeeds" do
+    redirect1 = OpenStruct.new(
+      code: 307,
+      message: "Temporary Redirect",
+      headers: { "location" => "/simplefin/accounts?version=2&pending=1" },
+      body: '{"x-api-message":["Response not ready yet."]}'
+    )
+    redirect2 = OpenStruct.new(
+      code: 307,
+      message: "Temporary Redirect",
+      headers: { "location" => "/simplefin/accounts?version=2&pending=1", "retry-after" => "2" },
+      body: '{"x-api-message":["Response not ready yet."]}'
+    )
+    ok = OpenStruct.new(code: 200, body: '{"accounts": []}')
+
+    sleep_seq = sequence("redirect_sleeps")
+    @provider.expects(:sleep).with(Provider::Simplefin::REDIRECT_RETRY_DELAY).in_sequence(sleep_seq)
+    @provider.expects(:sleep).with(2).in_sequence(sleep_seq)
+
+    Provider::Simplefin.expects(:get)
+      .with("https://user:pass@example.com/simplefin/accounts?version=2&pending=1", has_entry(follow_redirects: false))
+      .times(3)
+      .returns(redirect1)
+      .then.returns(redirect2)
+      .then.returns(ok)
+
+    result = @provider.get_accounts("https://user:pass@example.com/simplefin", pending: true)
+    assert_equal({ accounts: [] }, result)
+  end
+
+  test "follows path-relative and query-less 308 redirects replacing old query" do
+    @provider.stubs(:sleep)
+    redirect1 = OpenStruct.new(
+      code: 308,
+      message: "Permanent Redirect",
+      headers: { "location" => "accounts?version=2" },
+      body: ""
+    )
+    redirect2 = OpenStruct.new(
+      code: 307,
+      message: "Temporary Redirect",
+      headers: { "location" => "/simplefin/accounts" },
+      body: ""
+    )
+    ok = OpenStruct.new(code: 200, body: '{"accounts": []}')
+
+    seq = sequence("redirects")
+    Provider::Simplefin.expects(:get)
+      .with("https://user:pass@example.com/simplefin/accounts?version=2&pending=1", has_entry(follow_redirects: false))
+      .in_sequence(seq).returns(redirect1)
+    Provider::Simplefin.expects(:get)
+      .with("https://user:pass@example.com/simplefin/accounts?version=2", has_entry(follow_redirects: false))
+      .in_sequence(seq).returns(redirect2)
+    Provider::Simplefin.expects(:get)
+      .with("https://user:pass@example.com/simplefin/accounts", has_entry(follow_redirects: false))
+      .in_sequence(seq).returns(ok)
+
+    result = @provider.get_accounts("https://user:pass@example.com/simplefin", pending: true)
+    assert_equal({ accounts: [] }, result)
+  end
+
+  test "fails and captures debug log after max redirects exhausted" do
+    @provider.stubs(:sleep)
+    redirect = OpenStruct.new(
+      code: 307,
+      message: "Temporary Redirect",
+      headers: { "location" => "/simplefin/accounts?version=2&secret=should-not-leak" },
+      body: '{"x-api-message":["Response not ready yet."]}'
+    )
+
+    Provider::Simplefin.expects(:get)
+      .times(Provider::Simplefin::MAX_REDIRECTS + 1)
+      .returns(redirect)
+
+    DebugLogEntry.expects(:capture).with do |args|
+      args[:level] == "error" &&
+        args[:message].include?("307 Temporary Redirect") &&
+        args[:metadata][:location] == "/simplefin/accounts"
+    end
+
+    error = assert_raises(Provider::Simplefin::SimplefinError) do
+      @provider.get_accounts(@access_url)
+    end
+
+    assert_equal :fetch_failed, error.error_type
+    assert_includes error.message, "/simplefin/accounts"
+    assert_not_includes error.message, "should-not-leak"
+  end
+
+  test "rejects cross-host redirect without following and redacts credentials" do
+    redirect = OpenStruct.new(
+      code: 307,
+      message: "Temporary Redirect",
+      headers: { "location" => "https://user:supersecret@evil.example.com/simplefin/accounts?token=leaked" },
+      body: ""
+    )
+
+    Provider::Simplefin.expects(:get).times(1).returns(redirect)
+    DebugLogEntry.expects(:capture).with do |args|
+      args[:level] == "error" &&
+        args[:metadata][:location] == "https://evil.example.com/simplefin/accounts"
+    end
+
+    error = assert_raises(Provider::Simplefin::SimplefinError) do
+      @provider.get_accounts(@access_url)
+    end
+
+    assert_equal :fetch_failed, error.error_type
+    assert_includes error.message, "https://evil.example.com/simplefin/accounts"
+    assert_not_includes error.message, "supersecret"
+    assert_not_includes error.message, "leaked"
+  end
+
+  test "rejects protocol-relative redirect without following and redacts credentials" do
+    redirect = OpenStruct.new(
+      code: 307,
+      message: "Temporary Redirect",
+      headers: { "location" => "//user:supersecret@evil.example.com/simplefin/accounts?token=leaked" },
+      body: ""
+    )
+
+    Provider::Simplefin.expects(:get).times(1).returns(redirect)
+    DebugLogEntry.expects(:capture).with do |args|
+      args[:level] == "error" &&
+        args[:metadata][:location] == "//evil.example.com/simplefin/accounts"
+    end
+
+    error = assert_raises(Provider::Simplefin::SimplefinError) do
+      @provider.get_accounts(@access_url)
+    end
+
+    assert_equal :fetch_failed, error.error_type
+    assert_includes error.message, "//evil.example.com/simplefin/accounts"
+    assert_not_includes error.message, "supersecret"
+    assert_not_includes error.message, "leaked"
+  end
+
+  test "caps Retry-After delay on redirects at MAX_REDIRECT_RETRY_DELAY" do
+    redirect = OpenStruct.new(
+      code: 307,
+      message: "Temporary Redirect",
+      headers: { "location" => "/simplefin/accounts?version=2", "retry-after" => "999" },
+      body: ""
+    )
+    ok = OpenStruct.new(code: 200, body: '{"accounts": []}')
+
+    @provider.expects(:sleep).with(Provider::Simplefin::MAX_REDIRECT_RETRY_DELAY).once
+    Provider::Simplefin.expects(:get).times(2).returns(redirect).then.returns(ok)
+
+    assert_equal({ accounts: [] }, @provider.get_accounts(@access_url))
+  end
+
   test "get_accounts sends pending=1 when pending is enabled" do
     mock_response = OpenStruct.new(code: 200, body: '{"accounts": []}')
 

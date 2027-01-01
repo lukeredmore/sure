@@ -1,0 +1,17 @@
+<%= render DS::Dialog.new do |dialog| %>
+  <% dialog.with_header(title: t(".title")) %>
+  <% dialog.with_body do %>
+    <div class="space-y-4">
+      <p class="text-sm text-secondary"><%= t(".description") %></p>
+
+      <%= styled_form_with url: upload_account_equity_grants_path(@account), multipart: true, class: "space-y-4" do |form| %>
+        <%= form.file_field :files, multiple: true, accept: ".pdf,application/pdf", label: t(".files"), required: true %>
+        <%= form.submit t(".submit") %>
+      <% end %>
+
+      <div class="pt-4 border-t border-primary">
+        <%= render DS::Button.new(variant: :outline, text: t(".read_existing"), href: read_statements_account_equity_grants_path(@account), method: :post, frame: "_top", full_width: true) %>
+      </div>
+    </div>
+  <% end %>
+<% end %>

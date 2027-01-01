@@ -58,7 +58,9 @@ class AccountsController < ApplicationController
 
     # Prevent Turbo Drive from caching this page to ensure fresh account lists
     expires_now
-    render layout: "settings"
+    respond_to do |format|
+      format.html { render layout: "settings" }
+    end
   end
 
   def new
@@ -83,12 +85,13 @@ class AccountsController < ApplicationController
   end
 
   def show
-    if !turbo_frame_request? && !statement_tab_active? && !grants_tab_frame_request?
+    if !turbo_frame_request? && !statement_tab_active?
       return if swr_fresh?(
         etag: [
           "account_show_v1",
           @account.id,
           @account.updated_at&.to_f,
+          (@account.equity_grants.exists? if @account.investment? && !@account.investment.stock_plan?),
           Current.family.updated_at&.to_f,
           Current.family.entries_cache_version,
           Current.family.tags_version,
@@ -126,9 +129,6 @@ class AccountsController < ApplicationController
     if statement_tab_active?
       build_statement_tab_data
       return render_statement_tab_frame if statement_tab_frame_request?
-    end
-    if grants_tab_frame_request?
-      return render partial: "equity_grants/tab_frame", locals: { account: @account }, layout: false
     end
 
     # Only for a response that will actually show the chart card. The payload
@@ -701,11 +701,6 @@ class AccountsController < ApplicationController
 
     def statement_tab_active?
       @tab == "statements"
-    end
-
-    def grants_tab_frame_request?
-      @tab == "grants" && @account.investment&.stock_plan? && turbo_frame_request? &&
-        request.headers["Turbo-Frame"] == helpers.dom_id(@account, :grants_tab)
     end
 
     # Builds sync stats maps for all provider types to avoid N+1 queries in views

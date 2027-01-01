@@ -791,16 +791,18 @@ Rails.application.routes.draw do
 
     resource :sharing, only: [ :show, :update ], controller: "account_sharings"
 
-    resources :equity_grants, only: %i[create update destroy] do
+    resources :equity_grants, except: :show do
       member { post :forfeit }
       collection do
-        post :import
+        get :documents
         post :upload
         post :read_statements
-        get :template
       end
     end
-    resources :equity_vests, only: %i[create destroy]
+    resources :equity_grant_imports, only: %i[new create] do
+      collection { get :template }
+    end
+    resources :equity_vests, only: %i[new create destroy]
   end
 
   resources :account_statements, only: %i[index show create update destroy] do

@@ -62,7 +62,9 @@ class UI::AccountPage < ApplicationComponent
   def tabs
     base_tabs = case account.accountable_type
     when "Investment"
-      account.investment.stock_plan? ? [ :activity, :holdings, :grants ] : [ :activity, :holdings ]
+      # Grants stay reachable if the subtype is changed after they were added.
+      grants = account.investment.stock_plan? || account.equity_grants.exists?
+      grants ? [ :activity, :holdings, :grants ] : [ :activity, :holdings ]
     when "Crypto"
       [ :activity, :holdings ]
     when "Loan"
@@ -134,21 +136,9 @@ class UI::AccountPage < ApplicationComponent
              account: account, projection: loan_projection, extra_projection: @loan_extra_projection,
              extra_repayment: extra_repayment
     when :grants
-      render_grants_tab
+      render "equity_grants/tab", account: account
     when :statements
       render_statement_tab
-    end
-  end
-
-  def grants_tab_frame_id
-    dom_id(account, :grants_tab)
-  end
-
-  def render_grants_tab
-    return render "equity_grants/tab_frame", account: account if active_tab == :grants
-
-    turbo_frame_tag grants_tab_frame_id, src: helpers.account_path(account, tab: "grants"), loading: :lazy do
-      render "entries/loading"
     end
   end
 
